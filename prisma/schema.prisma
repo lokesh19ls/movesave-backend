@@ -1,0 +1,96 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String     @id @default(cuid())
+  userId       String     @unique @default(cuid()) // User-chosen handle (e.g. johndoe123)
+  email        String     @unique
+  passwordHash String
+  name         String
+  displayName  String?    // For leaderboards, feed
+  hasBike      Boolean?   // User has a bike (for savings calculations)
+  hasCar       Boolean?   // User has a car (for savings calculations)
+  heightCm     Float?
+  pushPlayerIds String[]  @default([]) // OneSignal player IDs for push notifications
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  activities   Activity[]
+  challengeParticipants ChallengeParticipant[]
+}
+
+enum ActivityType {
+  walking
+  running
+  jogging
+  cycling
+  hiking
+  stairClimbing
+  skippingRope
+  rowing
+  elliptical
+  swimming
+}
+
+model Activity {
+  id                   String       @id @default(cuid())
+  userId               String
+  user                 User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type                 ActivityType
+  distanceKm           Float
+  steps                Int          @default(0)
+  durationMin          Int
+  calories             Float
+  moneySaved           Float
+  co2Saved             Float        // grams
+  startLat             Float?
+  startLng             Float?
+  endLat               Float?
+  endLng               Float?
+  weatherTempC         Float?
+  weatherCode          Int?
+  weatherDescription   String?
+  notes                String?
+  rating               Int?         // 1-5
+  createdAt            DateTime     @default(now())
+
+  @@index([userId])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+enum ChallengeType {
+  distance
+  moneySaved
+  steps
+}
+
+model Challenge {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  targetValue Float
+  unit        String   // km, $, steps
+  type        ChallengeType
+  periodStart DateTime // e.g. start of month
+  periodEnd   DateTime // e.g. end of month
+  createdAt   DateTime @default(now())
+  participants ChallengeParticipant[]
+}
+
+model ChallengeParticipant {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challengeId String
+  challenge  Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  joinedAt   DateTime  @default(now())
+
+  @@unique([userId, challengeId])
+  @@index([challengeId])
+}
