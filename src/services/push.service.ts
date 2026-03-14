@@ -48,22 +48,38 @@ export interface SendNotificationOptions {
   data?: Record<string, string>;
 }
 
-/** Send a push notification to a user via OneSignal. */
-export async function sendPushToUser(options: SendNotificationOptions): Promise<boolean> {
+async function saveNotificationRecord(options: {
+  userId: string;
+  title: string;
+  body: string;
+  delivered: boolean;
+  type?: string;
+}) {
+  await prisma.notification.create({
+    data: {
+      userId: options.userId,
+      title: options.title,
+      body: options.body,
+      delivered: options.delivered,
+      type: options.type,
+    },
+  });
+}
+
+async function sendPushToSubscriptionIds(options: {
+  subscriptionIds: string[];
+  title: string;
+  body: string;
+  data?: Record<string, string>;
+}): Promise<boolean> {
   if (!ONESIGNAL_APP_ID || !ONESIGNAL_REST_API_KEY) {
     console.warn('OneSignal not configured: ONESIGNAL_APP_ID and ONESIGNAL_REST_API_KEY required');
     return false;
   }
-  const user = await prisma.user.findUnique({
-    where: { id: options.userId },
-    select: { pushPlayerIds: true },
-  });
-  if (!user?.pushPlayerIds?.length) {
-    return false;
-  }
-  const body = {
+  if (!options.subscriptionIds.length) return false;
+  const payload = {
     app_id: ONESIGNAL_APP_ID,
-    include_subscription_ids: user.pushPlayerIds,
+    include_subscription_ids: options.subscriptionIds,
     headings: { en: options.title },
     contents: { en: options.body },
     ...(options.data && { data: options.data }),
@@ -74,7 +90,7 @@ export async function sendPushToUser(options: SendNotificationOptions): Promise<
       'Content-Type': 'application/json',
       Authorization: `Key ${ONESIGNAL_REST_API_KEY}`,
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -83,6 +99,28 @@ export async function sendPushToUser(options: SendNotificationOptions): Promise<
   }
   const json = (await res.json()) as { id?: string };
   return !!json.id;
+}
+
+/** Send a push notification to a user via OneSignal. */
+export async function sendPushToUser(options: SendNotificationOptions): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: options.userId },
+    select: { pushPlayerIds: true },
+  });
+  const delivered = await sendPushToSubscriptionIds({
+    subscriptionIds: user?.pushPlayerIds ?? [],
+    title: options.title,
+    body: options.body,
+    data: options.data,
+  });
+  await saveNotificationRecord({
+    userId: options.userId,
+    title: options.title,
+    body: options.body,
+    delivered,
+    type: options.data?.type,
+  });
+  return delivered;
 }
 
 /** Pick a motivational message based on date and slot for variety (deterministic per day/slot). */
@@ -186,6 +224,19 @@ export async function notifyActivityComplete(
   });
 }
 
+/** Notify user when they complete a challenge. */
+export async function notifyChallengeComplete(
+  userId: string,
+  challengeTitle: string
+): Promise<boolean> {
+  return sendPushToUser({
+    userId,
+    title: 'Challenge completed! 🎉',
+    body: `${challengeTitle} – Awesome! New challenges await.`,
+    data: { type: 'challenge_complete' },
+  });
+}
+
 /** Send end-of-day savings summary to each user. */
 export async function sendDailySavingsSummary(): Promise<{ sent: number }> {
   if (!ONESIGNAL_APP_ID || !ONESIGNAL_REST_API_KEY) {
@@ -215,24 +266,125 @@ export async function sendDailySavingsSummary(): Promise<{ sent: number }> {
     if (total <= 0 || !user.pushPlayerIds.length) continue;
 
     const amount = total.toFixed(2);
-    const body = {
-      app_id: ONESIGNAL_APP_ID,
-      include_subscription_ids: user.pushPlayerIds,
-      headings: { en: 'Daily summary 🌟' },
-      contents: { en: `Today you saved ${CURRENCY}${amount}! Keep it up!` },
-    };
-    const res = await fetch('https://api.onesignal.com/notifications', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Key ${ONESIGNAL_REST_API_KEY}`,
-      },
-      body: JSON.stringify(body),
+    const ok = await sendPushToUser({
+      userId: user.id,
+      title: 'Daily summary 🌟',
+      body: `Today you saved ${CURRENCY}${amount}! Keep it up!`,
+      data: { type: 'daily_summary' },
     });
-    if (res.ok) {
-      const json = (await res.json()) as { id?: string };
-      if (json.id) sent++;
-    }
+    if (ok) sent++;
   }
   return { sent };
+}
+
+export interface WorkoutReminderSettings {
+  enabled: boolean;
+  time: string | null;
+}
+
+export async function setWorkoutReminder(
+  userId: string,
+  settings: WorkoutReminderSettings
+): Promise<WorkoutReminderSettings> {
+  if (settings.enabled && !settings.time) {
+    throw new Error('Reminder time required when enabled');
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, workoutReminderEnabled: true, workoutReminderTime: true },
+  });
+  if (!user) throw new Error('User not found');
+
+  const isTimeChanged =
+    settings.enabled &&
+    (user.workoutReminderEnabled !== true || user.workoutReminderTime !== settings.time);
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      workoutReminderEnabled: settings.enabled,
+      workoutReminderTime: settings.enabled ? settings.time : null,
+      // Reset sent marker when disabling or when user changes reminder time.
+      workoutReminderLastSentDate: !settings.enabled || isTimeChanged ? null : undefined,
+    },
+    select: {
+      workoutReminderEnabled: true,
+      workoutReminderTime: true,
+    },
+  });
+  return {
+    enabled: updated.workoutReminderEnabled,
+    time: updated.workoutReminderTime,
+  };
+}
+
+export async function getWorkoutReminder(userId: string): Promise<WorkoutReminderSettings> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { workoutReminderEnabled: true, workoutReminderTime: true },
+  });
+  if (!user) throw new Error('User not found');
+  return {
+    enabled: user.workoutReminderEnabled,
+    time: user.workoutReminderTime,
+  };
+}
+
+function getDateAndTimeInTimezone(now: Date, timezone: string): { date: string; time: string } {
+  const date = now.toLocaleDateString('en-CA', { timeZone: timezone });
+  const time = now.toLocaleTimeString('en-GB', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: timezone,
+  });
+  return { date, time };
+}
+
+export async function sendScheduledWorkoutReminders(): Promise<{ sent: number; checked: number }> {
+  if (!ONESIGNAL_APP_ID || !ONESIGNAL_REST_API_KEY) {
+    return { sent: 0, checked: 0 };
+  }
+
+  const timezone = process.env.CRON_TIMEZONE ?? 'Asia/Kolkata';
+  const now = new Date();
+  const { date, time } = getDateAndTimeInTimezone(now, timezone);
+
+  const users = await prisma.user.findMany({
+    where: {
+      workoutReminderEnabled: true,
+      workoutReminderTime: time,
+      pushPlayerIds: { isEmpty: false },
+      OR: [{ workoutReminderLastSentDate: null }, { workoutReminderLastSentDate: { not: date } }],
+    },
+    select: { id: true, pushPlayerIds: true },
+  });
+
+  let sent = 0;
+  for (const user of users) {
+    const ok = await sendPushToUser({
+      userId: user.id,
+      title: 'Workout reminder ⏰',
+      body: 'Time for your workout. Let us move!',
+      data: { type: 'workout_reminder' },
+    });
+    if (ok) {
+      sent += 1;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { workoutReminderLastSentDate: date },
+      });
+    }
+  }
+
+  return { sent, checked: users.length };
+}
+
+export async function getNotificationsForUser(userId: string, limit = 50, offset = 0) {
+  return prisma.notification.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(limit, 100),
+    skip: Math.max(offset, 0),
+  });
 }

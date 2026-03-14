@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const ActivityTypeEnum = z.enum([
   'walking', 'running', 'jogging', 'cycling', 'hiking',
   'stairClimbing', 'skippingRope', 'rowing', 'elliptical', 'swimming',
+  'trekking', 'fastWalking', 'pushUps', 'squats',
 ]);
 
 export const trackActivitySchema = z.object({
@@ -12,6 +13,7 @@ export const trackActivitySchema = z.object({
   distanceKm: z.number().min(0, 'distanceKm must be positive'),
   steps: z.number().int().min(0).default(0),
   durationMin: z.number().int().min(0, 'durationMin must be non-negative'),
+  pausedDurationMin: z.number().int().min(0).default(0),
   calories: z.number().min(0),
   moneySaved: z.number().min(0),
   co2Saved: z.number().min(0),
@@ -34,3 +36,11 @@ export const activityProgressSchema = z.object({
   durationMin: z.number().int().min(0),
   type: z.string().optional(),
 });
+
+export const customWorkoutSchema = z.object({
+  name: z.string().min(1, 'name is required').max(80),
+  description: z.string().max(240).optional(),
+  type: ActivityTypeEnum.default('running'),
+});
+
+export type CustomWorkoutInput = z.infer<typeof customWorkoutSchema>;

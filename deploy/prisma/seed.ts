@@ -9,10 +9,11 @@ async function main() {
 
   const demoUser = await prisma.user.upsert({
     where: { email: 'demo@moveandsave.app' },
-    update: { passwordHash, userId: 'demo', hasBike: true },
+    update: { passwordHash, userId: 'demo', hasBike: true, phone: '+919900000001' },
     create: {
       userId: 'demo',
       email: 'demo@moveandsave.app',
+      phone: '+919900000001',
       passwordHash,
       name: 'Demo User',
       displayName: 'Demo User',
@@ -25,10 +26,17 @@ async function main() {
   const testHash = await bcrypt.hash('test123', 10);
   const testUser = await prisma.user.upsert({
     where: { email: 'testboth@example.com' },
-    update: { passwordHash: testHash, userId: 'testboth', hasBike: true, hasCar: true },
+    update: {
+      passwordHash: testHash,
+      userId: 'testboth',
+      hasBike: true,
+      hasCar: true,
+      phone: '+919900000002',
+    },
     create: {
       userId: 'testboth',
       email: 'testboth@example.com',
+      phone: '+919900000002',
       passwordHash: testHash,
       name: 'Test Both User',
       displayName: 'Test Both',
@@ -37,6 +45,20 @@ async function main() {
     },
   });
   console.log('Seed test user (bike+car):', testUser.id, testUser.email);
+
+  const testUser1 = await prisma.user.upsert({
+    where: { email: 'test1@example.com' },
+    update: { passwordHash: testHash, userId: 'test1', phone: '+919900000003' },
+    create: {
+      userId: 'test1',
+      email: 'test1@example.com',
+      phone: '+919900000003',
+      passwordHash: testHash,
+      name: 'Test User One',
+      displayName: 'Test1',
+    },
+  });
+  console.log('Seed test user:', testUser1.id, testUser1.email);
 
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -53,9 +75,63 @@ async function main() {
       periodEnd: endOfMonth,
     },
     {
+      title: 'Run 100 km this month',
+      description: 'Double the distance – run 100 km',
+      targetValue: 100,
+      unit: 'km',
+      type: 'distance' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: 'Run 200 km this month',
+      description: 'Ultimate distance challenge for serious runners',
+      targetValue: 200,
+      unit: 'km',
+      type: 'distance' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: 'Cycle 100 km this month',
+      description: 'Pedal 100 km on your bike',
+      targetValue: 100,
+      unit: 'km',
+      type: 'distance' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: 'Walk 30 km this month',
+      description: 'Hit 30 km by walking',
+      targetValue: 30,
+      unit: 'km',
+      type: 'distance' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
       title: 'Save $20',
       description: 'Save $20 by walking or cycling instead of driving',
       targetValue: 20,
+      unit: '$',
+      type: 'moneySaved' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: 'Save $50',
+      description: 'Save $50 this month – every trip counts',
+      targetValue: 50,
+      unit: '$',
+      type: 'moneySaved' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: 'Save $100',
+      description: 'Go big – save $100 by going car-free',
+      targetValue: 100,
       unit: '$',
       type: 'moneySaved' as const,
       periodStart: startOfMonth,
@@ -67,6 +143,42 @@ async function main() {
       targetValue: 100000,
       unit: 'steps',
       type: 'steps' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: '150K steps',
+      description: 'Step it up – 150,000 steps',
+      targetValue: 150000,
+      unit: 'steps',
+      type: 'steps' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: '200K steps',
+      description: 'Mega step challenge – 200,000 steps',
+      targetValue: 200000,
+      unit: 'steps',
+      type: 'steps' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: '50 km any activity',
+      description: 'Cover 50 km by running, walking, or cycling',
+      targetValue: 50,
+      unit: 'km',
+      type: 'distance' as const,
+      periodStart: startOfMonth,
+      periodEnd: endOfMonth,
+    },
+    {
+      title: 'Hike 20 km',
+      description: 'Complete 20 km of hiking this month',
+      targetValue: 20,
+      unit: 'km',
+      type: 'distance' as const,
       periodStart: startOfMonth,
       periodEnd: endOfMonth,
     },

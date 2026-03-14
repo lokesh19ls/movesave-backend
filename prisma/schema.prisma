@@ -11,6 +11,7 @@ model User {
   id           String     @id @default(cuid())
   userId       String     @unique @default(cuid()) // User-chosen handle (e.g. johndoe123)
   email        String     @unique
+  phone        String?    @unique
   passwordHash String
   name         String
   displayName  String?    // For leaderboards, feed
@@ -18,10 +19,17 @@ model User {
   hasCar       Boolean?   // User has a car (for savings calculations)
   heightCm     Float?
   pushPlayerIds String[]  @default([]) // OneSignal player IDs for push notifications
+  workoutReminderEnabled  Boolean @default(false)
+  workoutReminderTime     String? // HH:mm in CRON_TIMEZONE
+  workoutReminderLastSentDate String? // YYYY-MM-DD in CRON_TIMEZONE
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   activities   Activity[]
   challengeParticipants ChallengeParticipant[]
+  customWorkouts CustomWorkout[]
+  notifications Notification[]
+  wearableConnections WearableConnection[]
+  wearableSamples WearableMetricSample[]
 }
 
 enum ActivityType {
@@ -35,6 +43,10 @@ enum ActivityType {
   rowing
   elliptical
   swimming
+  trekking
+  fastWalking
+  pushUps
+  squats
 }
 
 model Activity {
@@ -45,6 +57,7 @@ model Activity {
   distanceKm           Float
   steps                Int          @default(0)
   durationMin          Int
+  pausedDurationMin    Int          @default(0)
   calories             Float
   moneySaved           Float
   co2Saved             Float        // grams
@@ -93,4 +106,70 @@ model ChallengeParticipant {
 
   @@unique([userId, challengeId])
   @@index([challengeId])
+}
+
+model CustomWorkout {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  type        ActivityType @default(running)
+  createdAt   DateTime     @default(now())
+
+  @@index([userId])
+  @@unique([userId, name])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  type      String?
+  delivered Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+enum WearablePlatform {
+  healthConnect
+  healthKit
+}
+
+model WearableConnection {
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform           WearablePlatform
+  isConnected        Boolean          @default(true)
+  lastSyncAt         DateTime?
+  lastSyncCursor     String?
+  permissionsGranted Boolean          @default(false)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([userId, platform])
+  @@index([userId])
+}
+
+model WearableMetricSample {
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform      WearablePlatform
+  recordedAt    DateTime
+  steps         Int?
+  distanceKm    Float?
+  calories      Float?
+  activeMinutes Int?
+  heartRateBpm  Int?
+  sleepMinutes  Int?
+  source        String?
+  createdAt     DateTime         @default(now())
+
+  @@index([userId, recordedAt])
+  @@index([userId, platform, recordedAt])
 }

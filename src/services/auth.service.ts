@@ -14,6 +14,10 @@ export async function register(input: RegisterInput) {
   if (existingByEmail) {
     throw new Error('Email already registered');
   }
+  const existingByPhone = await prisma.user.findUnique({ where: { phone: input.phone } });
+  if (existingByPhone) {
+    throw new Error('Phone already registered');
+  }
   const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
   const displayName = input.name ?? input.userId;
   const hasBike = input.hasBike ?? (input.vehicleType === 'bike');
@@ -22,6 +26,7 @@ export async function register(input: RegisterInput) {
     data: {
       userId: input.userId,
       email: input.email.toLowerCase(),
+      phone: input.phone,
       passwordHash,
       name: input.name,
       displayName,
@@ -36,6 +41,7 @@ export async function register(input: RegisterInput) {
       id: user.id,
       userId: user.userId,
       email: user.email,
+      phone: user.phone,
       name: user.name,
       displayName: user.displayName,
       hasBike: user.hasBike,
@@ -56,10 +62,33 @@ export async function login(input: LoginInput) {
       id: user.id,
       userId: user.userId,
       email: user.email,
+      phone: user.phone,
       name: user.name,
       displayName: user.displayName,
       hasBike: user.hasBike,
       hasCar: user.hasCar,
     },
   };
+}
+
+export async function getUserByPhone(phone: string) {
+  return prisma.user.findUnique({
+    where: { phone },
+    select: { id: true, phone: true },
+  });
+}
+
+export async function resetPasswordByPhone(phone: string, newPassword: string) {
+  const existing = await prisma.user.findUnique({
+    where: { phone },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new Error('User not found');
+  }
+  const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  await prisma.user.update({
+    where: { id: existing.id },
+    data: { passwordHash },
+  });
 }

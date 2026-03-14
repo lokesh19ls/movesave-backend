@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import {
   sendDailyMotivationToAll,
   sendDailySavingsSummary,
+  sendScheduledWorkoutReminders,
 } from '../services/push.service';
 
 const CRON_TIMEZONE = process.env.CRON_TIMEZONE ?? 'Asia/Kolkata';
@@ -41,4 +42,23 @@ export function scheduleDailySavingsSummary(): void {
     { timezone: CRON_TIMEZONE }
   );
   console.log(`[Cron] Daily savings summary scheduled at 21:00 (${CRON_TIMEZONE})`);
+}
+
+/** Schedule user-configured workout reminders every minute. */
+export function scheduleWorkoutReminders(): void {
+  cron.schedule(
+    '* * * * *',
+    async () => {
+      try {
+        const { sent, checked } = await sendScheduledWorkoutReminders();
+        if (sent > 0) {
+          console.log(`[Workout reminders] Sent ${sent}/${checked} reminder(s)`);
+        }
+      } catch (err) {
+        console.error('[Workout reminders] Error:', err);
+      }
+    },
+    { timezone: CRON_TIMEZONE }
+  );
+  console.log(`[Cron] Workout reminders scheduled every minute (${CRON_TIMEZONE})`);
 }

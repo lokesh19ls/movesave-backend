@@ -1,6 +1,8 @@
 import { ActivityType } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import type { TrackActivityInput } from '../schemas/activity.schema';
+import type { CustomWorkoutInput } from '../schemas/activity.schema';
+import { ACTIVITY_OPTIONS } from '../constants/activity-types';
 
 /** Resolve userId (handle like "logie") or internal id to User.id */
 async function resolveUserId(userIdOrHandle: string): Promise<string | null> {
@@ -31,6 +33,8 @@ export async function createActivity(input: TrackActivityInput, userIdOrHandle: 
   const createdAt = input.createdAt
     ? (typeof input.createdAt === 'string' ? new Date(input.createdAt) : input.createdAt)
     : undefined;
+  const pausedDurationMin = input.pausedDurationMin ?? 0;
+  const activeDurationMin = Math.max(0, input.durationMin - pausedDurationMin);
 
   return prisma.activity.create({
     data: {
@@ -38,7 +42,8 @@ export async function createActivity(input: TrackActivityInput, userIdOrHandle: 
       type: input.type as ActivityType,
       distanceKm: input.distanceKm,
       steps: input.steps,
-      durationMin: input.durationMin,
+      durationMin: activeDurationMin,
+      pausedDurationMin,
       calories: input.calories,
       moneySaved: input.moneySaved,
       co2Saved: input.co2Saved,
@@ -54,4 +59,40 @@ export async function createActivity(input: TrackActivityInput, userIdOrHandle: 
       createdAt,
     },
   });
+}
+
+export async function createCustomWorkout(input: CustomWorkoutInput, userIdOrHandle: string) {
+  const userId = await resolveUserId(userIdOrHandle);
+  if (!userId) throw new Error('User not found');
+
+  return prisma.customWorkout.create({
+    data: {
+      userId,
+      name: input.name.trim(),
+      description: input.description?.trim() ?? null,
+      type: input.type as ActivityType,
+    },
+  });
+}
+
+export async function getWorkoutTypes(userId?: string) {
+  if (!userId) return ACTIVITY_OPTIONS;
+
+  const internalId = await resolveUserId(userId);
+  if (!internalId) return ACTIVITY_OPTIONS;
+
+  const custom = await prisma.customWorkout.findMany({
+    where: { userId: internalId },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  const customMapped = custom.map((w) => ({
+    workoutId: `custom:${w.id}`,
+    type: w.type,
+    name: w.name,
+    description: w.description ?? 'Custom workout',
+    isCustom: true,
+  }));
+
+  return [...ACTIVITY_OPTIONS, ...customMapped];
 }

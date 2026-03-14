@@ -52,6 +52,7 @@ describe('API Endpoints', () => {
       id: 'user-1',
       userId: 'johndoe',
       email: 'test@example.com',
+      phone: '+919900000099',
       name: 'Test',
       displayName: 'Test',
       hasBike: null,
@@ -68,7 +69,13 @@ describe('API Endpoints', () => {
 
       const res = await request(app)
         .post('/auth/register')
-        .send({ email: 'test@example.com', password: 'secret123', name: 'Test', userId: 'johndoe' });
+        .send({
+          email: 'test@example.com',
+          phone: '+919900000099',
+          password: 'secret123',
+          name: 'Test',
+          userId: 'johndoe',
+        });
 
       expect(res.status).toBe(201);
       expect(res.body).toHaveProperty('token');
@@ -88,7 +95,13 @@ describe('API Endpoints', () => {
 
       const res = await request(app)
         .post('/auth/register')
-        .send({ email: 'other@example.com', password: 'secret123', name: 'Other', userId: 'johndoe' });
+        .send({
+          email: 'other@example.com',
+          phone: '+919900000098',
+          password: 'secret123',
+          name: 'Other',
+          userId: 'johndoe',
+        });
 
       expect(res.status).toBe(409);
       expect(res.body.error).toBe('userId is not available');
@@ -101,7 +114,13 @@ describe('API Endpoints', () => {
 
       const res = await request(app)
         .post('/auth/register')
-        .send({ email: 'test@example.com', password: 'secret123', name: 'Test', userId: 'newuser' });
+        .send({
+          email: 'test@example.com',
+          phone: '+919900000097',
+          password: 'secret123',
+          name: 'Test',
+          userId: 'newuser',
+        });
 
       expect(res.status).toBe(409);
       expect(res.body.error).toContain('already registered');

@@ -1,10 +1,16 @@
 import { Router } from 'express';
-import { createActivity, getActivitiesByUser } from '../services/activity.service';
+import {
+  createActivity,
+  createCustomWorkout,
+  getActivitiesByUser,
+  getWorkoutTypes,
+} from '../services/activity.service';
+import { checkAndNotifyChallengeCompletion } from '../services/community.service';
 import {
   trackActivitySchema,
   activityProgressSchema,
+  customWorkoutSchema,
 } from '../schemas/activity.schema';
-import { ACTIVITY_OPTIONS } from '../constants/activity-types';
 import * as pushService from '../services/push.service';
 import { ZodError } from 'zod';
 import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.middleware';
@@ -12,8 +18,38 @@ import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.
 const router = Router();
 
 // GET /activities/types - Choose activity (list of workout options)
-router.get('/types', (_req, res) => {
-  res.json(ACTIVITY_OPTIONS);
+router.get('/types', optionalAuth, async (req: AuthRequest, res) => {
+  const types = await getWorkoutTypes(req.userId);
+  res.json(types);
+});
+
+// POST /activities/types/custom - Add a custom workout type for current user
+router.post('/types/custom', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const parsed = customWorkoutSchema.parse(req.body);
+    const created = await createCustomWorkout(parsed, req.userId!);
+    res.status(201).json({
+      id: created.id,
+      workoutId: `custom:${created.id}`,
+      name: created.name,
+      description: created.description,
+      type: created.type,
+      isCustom: true,
+    });
+  } catch (error) {
+    if (error instanceof ZodError) {
+      res.status(400).json({
+        error: 'Validation failed',
+        details: error.errors.map((e) => ({ path: e.path.join('.'), message: e.message })),
+      });
+      return;
+    }
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      res.status(409).json({ error: 'Custom workout name already exists' });
+      return;
+    }
+    res.status(500).json({ error: 'Failed to create custom workout' });
+  }
 });
 
 // POST /activities/start - Called when user starts exercise; sends motivational push
@@ -64,6 +100,15 @@ router.post('/track', optionalAuth, async (req: AuthRequest, res) => {
         type: activity.type,
       })
       .catch(() => {});
+    checkAndNotifyChallengeCompletion(
+      activity.userId,
+      {
+        distanceKm: activity.distanceKm,
+        moneySaved: activity.moneySaved,
+        steps: activity.steps,
+      },
+      activity.id
+    ).catch(() => {});
     res.status(201).json(activity);
   } catch (error) {
     if (error instanceof ZodError) {
@@ -98,6 +143,15 @@ router.post('/complete', optionalAuth, async (req: AuthRequest, res) => {
         type: activity.type,
       })
       .catch(() => {});
+    checkAndNotifyChallengeCompletion(
+      activity.userId,
+      {
+        distanceKm: activity.distanceKm,
+        moneySaved: activity.moneySaved,
+        steps: activity.steps,
+      },
+      activity.id
+    ).catch(() => {});
     res.status(201).json(activity);
   } catch (error) {
     if (error instanceof ZodError) {
