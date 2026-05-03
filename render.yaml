@@ -1,0 +1,18 @@
+# Render Blueprint — https://render.com/docs/blueprint-spec
+#
+# Important: set the service "Root Directory" to the repository root (leave blank),
+# NOT "src". If Root Directory is "src", Node looks for src/dist/index.js and fails.
+#
+# Build must compile TypeScript (devDependencies include the compiler). Using
+# --include=dev ensures npm ci installs typescript even when NODE_ENV=production.
+
+services:
+  - type: web
+    name: movesave-backend
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
