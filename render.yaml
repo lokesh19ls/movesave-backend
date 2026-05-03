@@ -1,10 +1,9 @@
 # Render Blueprint — https://render.com/docs/blueprint-spec
 #
-# Important: set the service "Root Directory" to the repository root (leave blank),
-# NOT "src". If Root Directory is "src", Node looks for src/dist/index.js and fails.
+# rootDir: "." keeps build/start at the repo root (where package.json lives).
+# Start command tolerates a mis-set Render "Root Directory" of "src" by falling back to ../dist.
 #
-# Build must compile TypeScript (devDependencies include the compiler). Using
-# --include=dev ensures npm ci installs typescript even when NODE_ENV=production.
+# Build must compile TypeScript. --include=dev keeps typescript available if NODE_ENV=production.
 
 services:
   - type: web
@@ -13,6 +12,7 @@ services:
     plan: free
     region: oregon
     branch: main
+    rootDir: .
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm start
+    startCommand: bash -c 'if [ -f dist/index.js ]; then exec node dist/index.js; elif [ -f ../dist/index.js ]; then exec node ../dist/index.js; else echo "Missing dist/index.js — run build from repo root; clear Root Directory \"src\" in Render Settings." >&2; exit 1; fi'
     healthCheckPath: /health
