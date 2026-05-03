@@ -141,10 +141,12 @@ export async function getChallenges(userId?: string) {
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
 
+  // Overlap with current calendar month (not "must contain entire month").
+  // Previously periodStart ≤ month-start AND periodEnd ≥ month-end hid valid monthly challenges
+  // whenever periods did not exactly wrap the full month, or after seed months rolled over.
   const challenges = await prisma.challenge.findMany({
     where: {
-      periodStart: { lte: startOfMonth },
-      periodEnd: { gte: endOfMonth },
+      AND: [{ periodStart: { lte: endOfMonth } }, { periodEnd: { gte: startOfMonth } }],
     },
     include: { participants: true },
     orderBy: { createdAt: 'asc' },

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { MOTIVATIONAL_MESSAGES } from '../constants/motivational-messages';
 
@@ -176,52 +177,134 @@ export async function sendDailyMotivationToAll(): Promise<{ sent: boolean; count
 
 const CURRENCY = process.env.CURRENCY_SYMBOL ?? '₹';
 
-/** Notify user when they start an exercise. */
-export async function notifyActivityStart(userId: string): Promise<boolean> {
-  return sendPushToUser({
+export type WorkoutPushKind = 'start' | 'progress' | 'complete';
+
+/**
+ * Reserves a one-time send slot for this user + workout session + kind.
+ * @returns true if the caller should send the push; false if this kind was already sent for the session.
+ */
+export async function acquireWorkoutPushSlot(
+  userId: string,
+  sessionId: string,
+  kind: WorkoutPushKind
+): Promise<boolean> {
+  const now = new Date();
+  return prisma.$transaction(
+    async (tx) => {
+      const existing = await tx.workoutPushSession.findUnique({
+        where: { userId_sessionId: { userId, sessionId } },
+      });
+
+      if (!existing) {
+        await tx.workoutPushSession.create({
+          data: {
+            userId,
+            sessionId,
+            ...(kind === 'start'
+              ? { startSentAt: now }
+              : kind === 'progress'
+                ? { progressSentAt: now }
+                : { completeSentAt: now }),
+          },
+        });
+        return true;
+      }
+
+      if (kind === 'start' && existing.startSentAt) return false;
+      if (kind === 'progress' && existing.progressSentAt) return false;
+      if (kind === 'complete' && existing.completeSentAt) return false;
+
+      await tx.workoutPushSession.update({
+        where: { userId_sessionId: { userId, sessionId } },
+        data:
+          kind === 'start'
+            ? { startSentAt: now }
+            : kind === 'progress'
+              ? { progressSentAt: now }
+              : { completeSentAt: now },
+      });
+      return true;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+  );
+}
+
+export interface NotifyActivityResult {
+  delivered: boolean;
+  skipped?: boolean;
+}
+
+/** Notify user when they start an exercise (deduped per workout session). */
+export async function notifyActivityStart(
+  userId: string,
+  sessionId: string
+): Promise<NotifyActivityResult> {
+  const shouldSend = await acquireWorkoutPushSlot(userId, sessionId, 'start');
+  if (!shouldSend) {
+    return { delivered: false, skipped: true };
+  }
+  const delivered = await sendPushToUser({
     userId,
     title: "Let's go! 💪",
     body: "You've got this! Time to move.",
-    data: { type: 'activity_start' },
+    data: { type: 'activity_start', sessionId },
   });
+  return { delivered };
 }
 
-/** Notify user when they background the app during exercise (progress so far). */
+/** Notify user when they background the app during exercise (progress so far); deduped per session. */
 export async function notifyActivityProgress(
   userId: string,
+  sessionId: string,
   opts: { distanceKm: number; durationMin: number; type?: string }
-): Promise<boolean> {
+): Promise<NotifyActivityResult> {
+  const shouldSend = await acquireWorkoutPushSlot(userId, sessionId, 'progress');
+  if (!shouldSend) {
+    return { delivered: false, skipped: true };
+  }
   const dist = opts.distanceKm.toFixed(1);
   const mins = opts.durationMin;
   const timeStr = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins} min`;
-  return sendPushToUser({
+  const delivered = await sendPushToUser({
     userId,
     title: `${dist} km in ${timeStr}! 🏃`,
     body: "Great progress! Tap to continue your workout.",
     data: {
       type: 'activity_progress',
+      sessionId,
       distanceKm: opts.distanceKm.toString(),
       durationMin: opts.durationMin.toString(),
     },
   });
+  return { delivered };
 }
 
-/** Notify user when they complete an exercise with money saved. */
+/**
+ * Notify user when they complete an exercise with money saved.
+ * Completion push is deduped per `workoutSessionId` (must match start/progress/track for the same workout).
+ */
 export async function notifyActivityComplete(
   userId: string,
-  opts: { moneySaved: number; distanceKm: number; type?: string }
-): Promise<boolean> {
+  opts: { moneySaved: number; distanceKm: number; type?: string },
+  workoutSessionId: string
+): Promise<NotifyActivityResult> {
+  const shouldSend = await acquireWorkoutPushSlot(userId, workoutSessionId, 'complete');
+  if (!shouldSend) {
+    return { delivered: false, skipped: true };
+  }
   const amount = opts.moneySaved.toFixed(2);
-  return sendPushToUser({
+  const delivered = await sendPushToUser({
     userId,
     title: 'Workout complete! 🎉',
     body: `You saved ${CURRENCY}${amount} today. Amazing work!`,
     data: {
       type: 'activity_complete',
+      workoutSessionId,
       moneySaved: opts.moneySaved.toString(),
       distanceKm: opts.distanceKm.toString(),
     },
   });
+  return { delivered };
 }
 
 /** Notify user when they complete a challenge. */

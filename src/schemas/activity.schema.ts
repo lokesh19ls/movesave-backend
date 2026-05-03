@@ -1,14 +1,17 @@
 import { z } from 'zod';
 
 export const ActivityTypeEnum = z.enum([
-  'walking', 'running', 'jogging', 'cycling', 'hiking',
-  'stairClimbing', 'skippingRope', 'rowing', 'elliptical', 'swimming',
-  'trekking', 'fastWalking', 'pushUps', 'squats',
+  'walking',
+  'jogging',
+  'running',
+  'cycling',
 ]);
 
+/** Client workout session id for push deduplication — the same id must be used on start, progress, track, and complete. */
 export const trackActivitySchema = z.object({
   id: z.string().optional(),
   userId: z.string().optional(),
+  workoutSessionId: z.string().min(1, 'workoutSessionId is required'),
   type: ActivityTypeEnum,
   distanceKm: z.number().min(0, 'distanceKm must be positive'),
   steps: z.number().int().min(0).default(0),
@@ -31,7 +34,12 @@ export const trackActivitySchema = z.object({
 
 export type TrackActivityInput = z.infer<typeof trackActivitySchema>;
 
+export const activityStartSchema = z.object({
+  sessionId: z.string().min(1, 'sessionId is required'),
+});
+
 export const activityProgressSchema = z.object({
+  sessionId: z.string().min(1, 'sessionId is required'),
   distanceKm: z.number().min(0),
   durationMin: z.number().int().min(0),
   type: z.string().optional(),

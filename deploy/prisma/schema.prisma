@@ -30,6 +30,23 @@ model User {
   notifications Notification[]
   wearableConnections WearableConnection[]
   wearableSamples WearableMetricSample[]
+  workoutPushSessions WorkoutPushSession[]
+}
+
+// Dedupes workout start/progress/complete pushes per user + client session id.
+model WorkoutPushSession {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId        String
+  startSentAt      DateTime?
+  progressSentAt   DateTime?
+  completeSentAt   DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([userId, sessionId])
+  @@index([userId])
 }
 
 enum ActivityType {
@@ -137,6 +154,7 @@ model Notification {
 enum WearablePlatform {
   healthConnect
   healthKit
+  fastrack
 }
 
 model WearableConnection {
@@ -160,16 +178,23 @@ model WearableMetricSample {
   userId        String
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   platform      WearablePlatform
+  sessionId     String?
+  workoutType   ActivityType?
   recordedAt    DateTime
   steps         Int?
   distanceKm    Float?
   calories      Float?
   activeMinutes Int?
   heartRateBpm  Int?
+  spo2Percent   Float?
+  bpSystolic    Int?
+  bpDiastolic   Int?
   sleepMinutes  Int?
   source        String?
   createdAt     DateTime         @default(now())
 
   @@index([userId, recordedAt])
   @@index([userId, platform, recordedAt])
+  @@index([sessionId, recordedAt])
+  @@index([userId, platform, sessionId, recordedAt])
 }

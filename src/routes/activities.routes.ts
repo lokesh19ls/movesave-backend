@@ -8,6 +8,7 @@ import {
 import { checkAndNotifyChallengeCompletion } from '../services/community.service';
 import {
   trackActivitySchema,
+  activityStartSchema,
   activityProgressSchema,
   customWorkoutSchema,
 } from '../schemas/activity.schema';
@@ -55,9 +56,26 @@ router.post('/types/custom', requireAuth, async (req: AuthRequest, res) => {
 // POST /activities/start - Called when user starts exercise; sends motivational push
 router.post('/start', requireAuth, async (req: AuthRequest, res) => {
   try {
-    await pushService.notifyActivityStart(req.userId!);
-    res.json({ ok: true });
+    const { sessionId } = activityStartSchema.parse(req.body);
+    const { delivered, skipped } = await pushService.notifyActivityStart(req.userId!, sessionId);
+    res.json({
+      ok: true,
+      delivered,
+      ...(skipped !== undefined && { skipped }),
+      hint: delivered
+        ? undefined
+        : skipped
+          ? 'Duplicate workout start push skipped for this session.'
+          : 'Push not delivered. Check ONESIGNAL_APP_ID/ONESIGNAL_REST_API_KEY env and ensure /push/register was called with a valid subscriptionId for this user.',
+    });
   } catch (err) {
+    if (err instanceof ZodError) {
+      res.status(400).json({
+        error: 'Validation failed',
+        details: err.errors.map((e) => ({ path: e.path.join('.'), message: e.message })),
+      });
+      return;
+    }
     res.status(500).json({ error: 'Failed to send notification' });
   }
 });
@@ -65,13 +83,22 @@ router.post('/start', requireAuth, async (req: AuthRequest, res) => {
 // POST /activities/progress - Called when user backgrounds app during exercise
 router.post('/progress', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const { distanceKm, durationMin, type } = activityProgressSchema.parse(req.body);
-    await pushService.notifyActivityProgress(req.userId!, {
+    const { sessionId, distanceKm, durationMin, type } = activityProgressSchema.parse(req.body);
+    const { delivered, skipped } = await pushService.notifyActivityProgress(req.userId!, sessionId, {
       distanceKm,
       durationMin,
       type,
     });
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      delivered,
+      ...(skipped !== undefined && { skipped }),
+      hint: delivered
+        ? undefined
+        : skipped
+          ? 'Duplicate workout progress push skipped for this session.'
+          : 'Push not delivered. Check ONESIGNAL_APP_ID/ONESIGNAL_REST_API_KEY env and ensure /push/register was called with a valid subscriptionId for this user.',
+    });
   } catch (err) {
     if (err instanceof ZodError) {
       res.status(400).json({
@@ -93,13 +120,15 @@ router.post('/track', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
     const activity = await createActivity(parsed, userId);
-    pushService
-      .notifyActivityComplete(activity.userId, {
+    const pushResult = await pushService.notifyActivityComplete(
+      activity.userId,
+      {
         moneySaved: activity.moneySaved,
         distanceKm: activity.distanceKm,
         type: activity.type,
-      })
-      .catch(() => {});
+      },
+      parsed.workoutSessionId
+    );
     checkAndNotifyChallengeCompletion(
       activity.userId,
       {
@@ -109,7 +138,10 @@ router.post('/track', optionalAuth, async (req: AuthRequest, res) => {
       },
       activity.id
     ).catch(() => {});
-    res.status(201).json(activity);
+    res.status(201).json({
+      ...activity,
+      pushNotification: pushResult,
+    });
   } catch (error) {
     if (error instanceof ZodError) {
       res.status(400).json({
@@ -136,13 +168,15 @@ router.post('/complete', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
     const activity = await createActivity(parsed, userId);
-    pushService
-      .notifyActivityComplete(activity.userId, {
+    const pushResult = await pushService.notifyActivityComplete(
+      activity.userId,
+      {
         moneySaved: activity.moneySaved,
         distanceKm: activity.distanceKm,
         type: activity.type,
-      })
-      .catch(() => {});
+      },
+      parsed.workoutSessionId
+    );
     checkAndNotifyChallengeCompletion(
       activity.userId,
       {
@@ -152,7 +186,10 @@ router.post('/complete', optionalAuth, async (req: AuthRequest, res) => {
       },
       activity.id
     ).catch(() => {});
-    res.status(201).json(activity);
+    res.status(201).json({
+      ...activity,
+      pushNotification: pushResult,
+    });
   } catch (error) {
     if (error instanceof ZodError) {
       res.status(400).json({

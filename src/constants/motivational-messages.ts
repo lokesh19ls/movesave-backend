@@ -25,7 +25,7 @@ export const MOTIVATIONAL_MESSAGES = [
   "Fitness is not a destination. It's a way of life.",
   "Wake up. Work out. Feel amazing.",
   "Your body is capable of amazing things. Prove it.",
-  "Drop the excuses. Pick up the pace.",
+  "Drop the excuses. Pick up the energy.",
   "Great things never come from comfort zones.",
   "Be stronger than your excuses.",
   "One run can change your whole day.",

@@ -1,36 +1,51 @@
 import request from 'supertest';
 
-jest.mock('../lib/prisma', () => ({
-  prisma: {
-    user: {
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      findFirst: jest.fn(),
+jest.mock('../lib/prisma', () => {
+  const workoutPushSession = {
+    findUnique: jest.fn().mockResolvedValue(null),
+    create: jest.fn().mockResolvedValue({}),
+    update: jest.fn().mockResolvedValue({}),
+  };
+  return {
+    prisma: {
+      $transaction: jest.fn((fn: (tx: { workoutPushSession: typeof workoutPushSession }) => Promise<unknown>) =>
+        fn({ workoutPushSession })
+      ),
+      user: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        findFirst: jest.fn(),
+      },
+      activity: {
+        create: jest.fn(),
+        findMany: jest.fn(),
+      },
+      challenge: {
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+      },
+      challengeParticipant: {
+        create: jest.fn(),
+        deleteMany: jest.fn(),
+      },
+      notification: {
+        create: jest.fn().mockResolvedValue({}),
+      },
     },
-    activity: {
-      create: jest.fn(),
-      findMany: jest.fn(),
-    },
-    challenge: {
-      findMany: jest.fn(),
-      findFirst: jest.fn(),
-    },
-    challengeParticipant: {
-      create: jest.fn(),
-      deleteMany: jest.fn(),
-    },
-  },
-}));
+  };
+});
 
 import app from '../app';
 import { prisma } from '../lib/prisma';
 import { signToken } from '../lib/jwt';
 
 type MockedPrisma = {
+  $transaction: jest.Mock;
   user: { findUnique: jest.Mock; create: jest.Mock; findFirst: jest.Mock };
   activity: { create: jest.Mock; findMany: jest.Mock };
   challenge: { findMany: jest.Mock; findFirst: jest.Mock };
   challengeParticipant: { create: jest.Mock; deleteMany: jest.Mock };
+  notification: { create: jest.Mock };
 };
 const mockedPrisma = prisma as unknown as MockedPrisma;
 
@@ -218,6 +233,7 @@ describe('API Endpoints', () => {
         .post('/activities/track')
         .send({
           userId: 'user-1',
+          workoutSessionId: 'test-workout-session-1',
           type: 'walking',
           distanceKm: 2.5,
           steps: 3200,
@@ -240,6 +256,7 @@ describe('API Endpoints', () => {
       const res = await request(app)
         .post('/activities/track')
         .send({
+          workoutSessionId: 'test-workout-session-1',
           type: 'walking',
           distanceKm: 2.5,
           steps: 0,
@@ -258,8 +275,13 @@ describe('API Endpoints', () => {
         .post('/activities/track')
         .send({
           userId: 'user-1',
+          workoutSessionId: 'test-workout-session-1',
           type: 'invalid',
           distanceKm: -1,
+          durationMin: 25,
+          calories: 125,
+          moneySaved: 0.38,
+          co2Saved: 300,
         });
 
       expect(res.status).toBe(400);
@@ -274,6 +296,7 @@ describe('API Endpoints', () => {
         .post('/activities/complete')
         .send({
           userId: 'user-1',
+          workoutSessionId: 'test-workout-session-1',
           type: 'walking',
           distanceKm: 2.5,
           steps: 3200,
@@ -306,6 +329,7 @@ describe('API Endpoints', () => {
         .post('/activities/track')
         .set('Authorization', `Bearer ${token}`)
         .send({
+          workoutSessionId: 'test-workout-session-1',
           type: 'running',
           distanceKm: 5,
           steps: 5000,

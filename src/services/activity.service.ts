@@ -91,6 +91,7 @@ export async function getWorkoutTypes(userId?: string) {
     type: w.type,
     name: w.name,
     description: w.description ?? 'Custom workout',
+    showMap: true,
     isCustom: true,
   }));
 
