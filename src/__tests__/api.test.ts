@@ -19,6 +19,7 @@ jest.mock('../lib/prisma', () => {
       activity: {
         create: jest.fn(),
         findMany: jest.fn(),
+        findFirst: jest.fn(),
       },
       challenge: {
         findMany: jest.fn(),
@@ -26,10 +27,27 @@ jest.mock('../lib/prisma', () => {
       },
       challengeParticipant: {
         create: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn(),
       },
       notification: {
         create: jest.fn().mockResolvedValue({}),
+      },
+      aiInsight: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      chatSession: {
+        create: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn(),
+        update: jest.fn(),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      chatMessage: {
+        create: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
     },
   };
@@ -42,10 +60,19 @@ import { signToken } from '../lib/jwt';
 type MockedPrisma = {
   $transaction: jest.Mock;
   user: { findUnique: jest.Mock; create: jest.Mock; findFirst: jest.Mock };
-  activity: { create: jest.Mock; findMany: jest.Mock };
+  activity: { create: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock };
   challenge: { findMany: jest.Mock; findFirst: jest.Mock };
-  challengeParticipant: { create: jest.Mock; deleteMany: jest.Mock };
+  challengeParticipant: { create: jest.Mock; findMany: jest.Mock; deleteMany: jest.Mock };
   notification: { create: jest.Mock };
+  aiInsight: { findFirst: jest.Mock; create: jest.Mock; deleteMany: jest.Mock };
+  chatSession: {
+    create: jest.Mock;
+    findMany: jest.Mock;
+    findFirst: jest.Mock;
+    update: jest.Mock;
+    deleteMany: jest.Mock;
+  };
+  chatMessage: { create: jest.Mock; findMany: jest.Mock };
 };
 const mockedPrisma = prisma as unknown as MockedPrisma;
 
@@ -210,13 +237,19 @@ describe('API Endpoints', () => {
       distanceKm: 2.5,
       steps: 3200,
       durationMin: 25,
+      pausedDurationMin: 0,
       calories: 125,
       moneySaved: 0.38,
       co2Saved: 300,
-      startLat: null,
-      startLng: null,
-      endLat: null,
-      endLng: null,
+      startLat: 12.9,
+      startLng: 78.1,
+      endLat: 12.91,
+      endLng: 78.11,
+      routePath: [
+        { lat: 12.9, lng: 78.1 },
+        { lat: 12.905, lng: 78.105 },
+        { lat: 12.91, lng: 78.11 },
+      ],
       weatherTempC: null,
       weatherCode: null,
       weatherDescription: null,
@@ -361,6 +394,230 @@ describe('API Endpoints', () => {
       expect(Array.isArray(res.body)).toBe(true);
       expect(res.body).toHaveLength(1);
       expect(res.body[0].type).toBe('walking');
+      expect(res.body[0].hasRoute).toBe(true);
+      expect(res.body[0].routePointCount).toBe(3);
+      expect(res.body[0].routePath).toBeUndefined();
+    });
+
+    it('POST /activities/complete - saves routePath for map replay', async () => {
+      mockResolveUser('user-1');
+
+      const routePath = [
+        { lat: 9.88, lng: 78.11 },
+        { lat: 9.881, lng: 78.112 },
+        { lat: 9.882, lng: 78.113 },
+      ];
+
+      mockedPrisma.activity.create.mockResolvedValue({
+        ...mockActivity,
+        routePath,
+        startLat: 9.88,
+        startLng: 78.11,
+        endLat: 9.882,
+        endLng: 78.113,
+      });
+
+      const res = await request(app)
+        .post('/activities/complete')
+        .send({
+          userId: 'user-1',
+          workoutSessionId: 'test-workout-session-1',
+          type: 'walking',
+          distanceKm: 1.2,
+          steps: 1500,
+          durationMin: 15,
+          calories: 80,
+          moneySaved: 0.2,
+          co2Saved: 100,
+          routePath,
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.routePath).toEqual(routePath);
+      expect(res.body.hasRoute).toBe(true);
+      expect(mockedPrisma.activity.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            routePath,
+            startLat: 9.88,
+            endLat: 9.882,
+          }),
+        })
+      );
+    });
+
+    it('GET /activities/detail/:id - returns full route', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      mockResolveUser('user-1');
+      mockedPrisma.activity.findFirst.mockResolvedValue(mockActivity);
+
+      const res = await request(app)
+        .get('/activities/detail/act-1')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe('act-1');
+      expect(res.body.routePath).toHaveLength(3);
+      expect(res.body.routePath[0]).toEqual({ lat: 12.9, lng: 78.1 });
+    });
+  });
+
+  describe('AI Coach', () => {
+    const sampleActivities = [
+      {
+        type: 'walking',
+        distanceKm: 3,
+        steps: 4000,
+        durationMin: 30,
+        calories: 150,
+        moneySaved: 40,
+        co2Saved: 500,
+        createdAt: new Date(),
+        weatherDescription: 'Clear',
+        weatherTempC: 28,
+      },
+      {
+        type: 'cycling',
+        distanceKm: 8,
+        steps: 0,
+        durationMin: 25,
+        calories: 220,
+        moneySaved: 80,
+        co2Saved: 900,
+        createdAt: new Date(Date.now() - 86400000),
+        weatherDescription: null,
+        weatherTempC: null,
+      },
+    ];
+
+    it('GET /ai/coach/dashboard - 401 without auth', async () => {
+      const res = await request(app).get('/ai/coach/dashboard');
+      expect(res.status).toBe(401);
+    });
+
+    const mockResolveUser = (id: string) => {
+      mockedPrisma.user.findFirst.mockImplementation((args: { where?: { OR?: Array<{ id?: string; userId?: string }> } }) => {
+        const or = args?.where?.OR ?? [];
+        const lookupId = or[0]?.id ?? or[0]?.userId;
+        return Promise.resolve(lookupId ? { id: lookupId } : null);
+      });
+      mockedPrisma.user.findUnique.mockResolvedValue({ name: 'Test', displayName: 'Runner' });
+    };
+
+    it('GET /ai/coach/dashboard - returns coach sections', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      mockResolveUser('user-1');
+      mockedPrisma.activity.findMany.mockResolvedValue(sampleActivities);
+      mockedPrisma.challengeParticipant.findMany.mockResolvedValue([]);
+      mockedPrisma.aiInsight.findFirst.mockResolvedValue(null);
+      mockedPrisma.aiInsight.create.mockImplementation(({ data }) =>
+        Promise.resolve({
+          id: 'ai-1',
+          generatedAt: new Date(),
+          expiresAt: new Date(Date.now() + 3600000),
+          ...data,
+        })
+      );
+
+      const res = await request(app)
+        .get('/ai/coach/dashboard')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.sections).toBeDefined();
+      expect(res.body.sections.dailyInsights.length).toBeGreaterThan(0);
+      expect(res.body.analytics.weeklyDistanceKm).toBeGreaterThan(0);
+      expect(typeof res.body.geminiEnabled).toBe('boolean');
+    });
+  });
+
+  describe('AI Coach Chat', () => {
+    const mockResolveUser = (id: string) => {
+      mockedPrisma.user.findFirst.mockImplementation((args: { where?: { OR?: Array<{ id?: string; userId?: string }> } }) => {
+        const or = args?.where?.OR ?? [];
+        const lookupId = or[0]?.id ?? or[0]?.userId;
+        return Promise.resolve(lookupId ? { id: lookupId } : null);
+      });
+      mockedPrisma.user.findUnique.mockResolvedValue({ name: 'Test', displayName: 'Runner' });
+    };
+
+    const sampleActivities = [
+      {
+        type: 'cycling',
+        distanceKm: 8,
+        steps: 0,
+        durationMin: 25,
+        calories: 220,
+        moneySaved: 80,
+        co2Saved: 900,
+        createdAt: new Date(),
+        weatherDescription: 'Clear',
+        weatherTempC: 28,
+      },
+    ];
+
+    it('POST /ai/chat/sessions - creates session with welcome message', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      mockResolveUser('user-1');
+      mockedPrisma.activity.findMany.mockResolvedValue(sampleActivities);
+      mockedPrisma.challengeParticipant.findMany.mockResolvedValue([]);
+
+      const session = {
+        id: 'sess-1',
+        userId: 'user-1',
+        personality: 'supportive',
+        goal: null,
+        title: 'MoveSave AI Coach',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      mockedPrisma.chatSession.create.mockResolvedValue(session);
+      mockedPrisma.chatMessage.create.mockImplementation(({ data }) =>
+        Promise.resolve({
+          id: 'msg-1',
+          createdAt: new Date(),
+          metadata: data.metadata ?? null,
+          ...data,
+        })
+      );
+
+      const res = await request(app)
+        .post('/ai/chat/sessions')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ personality: 'supportive', goal: 'Weight Loss' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.session.id).toBe('sess-1');
+      expect(res.body.welcomeMessage.role).toBe('assistant');
+      expect(Array.isArray(res.body.messages)).toBe(true);
+      expect(res.body.messages[0].sessionId).toBe('sess-1');
+    });
+
+    it('GET /ai/chat/suggestions - returns chips', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      mockResolveUser('user-1');
+      mockedPrisma.activity.findMany.mockResolvedValue(sampleActivities);
+      mockedPrisma.challengeParticipant.findMany.mockResolvedValue([]);
+
+      const res = await request(app)
+        .get('/ai/chat/suggestions')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.suggestions)).toBe(true);
+      expect(res.body.suggestions.length).toBeGreaterThan(0);
+    });
+
+    it('POST /ai/chat/sessions/:id/messages - 400 on unsafe content', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      mockResolveUser('user-1');
+
+      const res = await request(app)
+        .post('/ai/chat/sessions/sess-1/messages')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ message: 'Give me a diagnosis for chest pain' });
+
+      expect(res.status).toBe(400);
     });
   });
 

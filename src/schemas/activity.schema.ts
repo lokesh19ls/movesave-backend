@@ -7,6 +7,14 @@ export const ActivityTypeEnum = z.enum([
   'cycling',
 ]);
 
+/** GPS point along the workout path (send from Flutter while tracking). */
+export const routePointSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+export const routePathSchema = z.array(routePointSchema).min(2).max(10000);
+
 /** Client workout session id for push deduplication — the same id must be used on start, progress, track, and complete. */
 export const trackActivitySchema = z.object({
   id: z.string().optional(),
@@ -24,6 +32,7 @@ export const trackActivitySchema = z.object({
   startLng: z.number().optional(),
   endLat: z.number().optional(),
   endLng: z.number().optional(),
+  routePath: routePathSchema.optional(),
   createdAt: z.string().datetime().optional().or(z.coerce.date()).optional(),
   weatherTempC: z.number().optional(),
   weatherCode: z.number().int().optional(),

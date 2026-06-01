@@ -3,6 +3,7 @@ import {
   createActivity,
   createCustomWorkout,
   getActivitiesByUser,
+  getActivityById,
   getWorkoutTypes,
 } from '../services/activity.service';
 import { checkAndNotifyChallengeCompletion } from '../services/community.service';
@@ -13,6 +14,7 @@ import {
   customWorkoutSchema,
 } from '../schemas/activity.schema';
 import * as pushService from '../services/push.service';
+import { schedulePostWorkoutAiInsight } from '../services/ai-coaching.service';
 import { ZodError } from 'zod';
 import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.middleware';
 
@@ -138,6 +140,7 @@ router.post('/track', optionalAuth, async (req: AuthRequest, res) => {
       },
       activity.id
     ).catch(() => {});
+    schedulePostWorkoutAiInsight(userId, activity.id);
     res.status(201).json({
       ...activity,
       pushNotification: pushResult,
@@ -186,6 +189,7 @@ router.post('/complete', optionalAuth, async (req: AuthRequest, res) => {
       },
       activity.id
     ).catch(() => {});
+    schedulePostWorkoutAiInsight(userId, activity.id);
     res.status(201).json({
       ...activity,
       pushNotification: pushResult,
@@ -202,6 +206,21 @@ router.post('/complete', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
     console.error('Activity complete error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /activities/detail/:id - Full activity including routePath for history map
+router.get('/detail/:id', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const activity = await getActivityById(req.params.id, req.userId!);
+    if (!activity) {
+      res.status(404).json({ error: 'Activity not found' });
+      return;
+    }
+    res.json(activity);
+  } catch (error) {
+    console.error('Activity detail error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

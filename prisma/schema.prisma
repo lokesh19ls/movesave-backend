@@ -31,6 +31,9 @@ model User {
   wearableConnections WearableConnection[]
   wearableSamples WearableMetricSample[]
   workoutPushSessions WorkoutPushSession[]
+  aiInsights          AiInsight[]
+  chatSessions        ChatSession[]
+  chatMessages        ChatMessage[]
 }
 
 // Dedupes workout start/progress/complete pushes per user + client session id.
@@ -82,6 +85,7 @@ model Activity {
   startLng             Float?
   endLat               Float?
   endLng               Float?
+  routePath            Json?        // [{ lat, lng }, ...] GPS path for map replay
   weatherTempC         Float?
   weatherCode          Int?
   weatherDescription   String?
@@ -197,4 +201,60 @@ model WearableMetricSample {
   @@index([userId, platform, recordedAt])
   @@index([sessionId, recordedAt])
   @@index([userId, platform, sessionId, recordedAt])
+}
+
+enum AiInsightType {
+  coach_dashboard
+  daily_insight
+  weekly_summary
+  post_workout
+  coaching_recommendation
+  streak_analysis
+  eco_intelligence
+  behavior_analysis
+  workout_recommendation
+}
+
+model AiInsight {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        AiInsightType
+  insight     String
+  metadata    Json?
+  trigger     String?
+  generatedAt DateTime      @default(now())
+  expiresAt   DateTime
+
+  @@index([userId, type, expiresAt])
+  @@index([userId, generatedAt])
+}
+
+model ChatSession {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personality String        @default("supportive")
+  goal        String?
+  title       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  messages    ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String
+  message   String
+  metadata  Json?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
+  @@index([userId, createdAt])
 }
