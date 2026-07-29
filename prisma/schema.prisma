@@ -22,18 +22,51 @@ model User {
   workoutReminderEnabled  Boolean @default(false)
   workoutReminderTime     String? // HH:mm in CRON_TIMEZONE
   workoutReminderLastSentDate String? // YYYY-MM-DD in CRON_TIMEZONE
+  avatarData       Bytes?
+  avatarMime       String?
+  avatarUpdatedAt  DateTime?
+  isActive         Boolean   @default(true)
+  isVerified       Boolean   @default(false)
+  gender           String?
+  age              Int?
+  weightKg         Float?
+  lastLoginAt      DateTime?
+  lifetimeXp       Int       @default(0)
+  coins            Int       @default(0)
+  equippedReward   String?
+  treeGrowthPercent Float    @default(0)
+  unlockedRewards  String[]  @default([])
+  lastDailyLoginXpDate String?
+  chestProgress        Int       @default(0)
+  chestTotalOpened     Int       @default(0)
+  chestCommonOpened    Int       @default(0)
+  chestRareOpened      Int       @default(0)
+  chestEpicOpened      Int       @default(0)
+  chestLegendaryOpened Int       @default(0)
+  equippedCosmetics    Json?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   activities   Activity[]
+  xpTransactions XpTransaction[]
+  missionDays    UserMissionDay[]
+  chests           Chest[]
+  chestProgressEvents ChestProgressEvent[]
+  inventoryItems   UserInventoryItem[]
   challengeParticipants ChallengeParticipant[]
   customWorkouts CustomWorkout[]
   notifications Notification[]
+  feedback     Feedback[]
   wearableConnections WearableConnection[]
   wearableSamples WearableMetricSample[]
   workoutPushSessions WorkoutPushSession[]
   aiInsights          AiInsight[]
   chatSessions        ChatSession[]
   chatMessages        ChatMessage[]
+  emergencyContacts   EmergencyContact[]
+  safetySessions      SafetySession[]
+  moveAiInsights      MoveAiInsight[]
+  moveAiGoals         MoveAiGoal[]
+  moveAiUsage         MoveAiUsage[]
 }
 
 // Dedupes workout start/progress/complete pushes per user + client session id.
@@ -96,6 +129,30 @@ model Activity {
   @@index([userId])
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+model Admin {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("admin")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Feedback {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating     Int
+  message    String
+  isResolved Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([isResolved])
 }
 
 enum ChallengeType {
@@ -257,4 +314,258 @@ model ChatMessage {
 
   @@index([sessionId, createdAt])
   @@index([userId, createdAt])
+}
+
+enum XpSource {
+  workout
+  daily_login
+  daily_mission
+  weekly_challenge
+  monthly_goal
+  friend_referral
+  mission_claim
+  complete_all_missions
+}
+
+model XpTransaction {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId  String?   @unique
+  source      XpSource
+  xpAmount    Int
+  coinsAmount Int       @default(0)
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model UserMissionDay {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      String
+  missionId String
+  progress  Int       @default(0)
+  completed Boolean   @default(false)
+  claimedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([userId, date, missionId])
+  @@index([userId, date])
+}
+
+enum ChestRarity {
+  common
+  rare
+  epic
+  legendary
+}
+
+enum ChestSource {
+  workout
+  daily_mission
+  streak
+  weekly_challenge
+  monthly_challenge
+  league
+}
+
+enum RewardCategory {
+  avatar
+  shoes
+  outfits
+  badges
+  frames
+  themes
+  boosters
+  pets
+  accessories
+  coins
+  xp
+}
+
+model Chest {
+  id              String      @id @default(cuid())
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rarity          ChestRarity
+  source          ChestSource @default(workout)
+  activityId      String?     @unique
+  earnedAt        DateTime    @default(now())
+  openedAt        DateTime?
+  rewardId        String?
+  rewardSnapshot  Json?
+  inventoryItemId String?     @unique
+  inventoryItem   UserInventoryItem? @relation(fields: [inventoryItemId], references: [id], onDelete: SetNull)
+  progressEvent   ChestProgressEvent?
+
+  @@index([userId, earnedAt])
+  @@index([userId, openedAt])
+}
+
+model ChestProgressEvent {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activityId       String?  @unique
+  ruleId           String
+  progressAdded    Int
+  previousProgress Int
+  newProgress      Int
+  chestUnlocked    Boolean  @default(false)
+  chestId          String?  @unique
+  chest            Chest?   @relation(fields: [chestId], references: [id], onDelete: SetNull)
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model UserInventoryItem {
+  id          String         @id @default(cuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rewardId    String
+  title       String
+  description String
+  category    RewardCategory
+  rarity      ChestRarity
+  iconKey     String
+  equipable   Boolean        @default(true)
+  howEarned   String
+  equipped    Boolean        @default(false)
+  unlockedAt  DateTime       @default(now())
+  chest       Chest?
+
+  @@index([userId, category])
+  @@index([userId, equipped])
+}
+
+enum EmergencyContactRelationship {
+  mother
+  father
+  brother
+  sister
+  friend
+  partner
+  other
+}
+
+enum SafetySessionStatus {
+  active
+  safe
+  emergency
+  cancelled
+}
+
+model EmergencyContact {
+  id           String                       @id @default(cuid())
+  userId       String
+  user         User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  relationship EmergencyContactRelationship
+  phoneNumber  String
+  createdAt    DateTime                     @default(now())
+  updatedAt    DateTime                     @updatedAt
+  sessionGuardians SafetySessionGuardian[]
+
+  @@index([userId])
+}
+
+model SafetySession {
+  id                 String              @id @default(cuid())
+  userId             String
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workoutId          String
+  workoutType        ActivityType
+  liveSharingEnabled Boolean             @default(false)
+  checkinInterval    Int                 @default(0)
+  checkinsPassed     Int                 @default(0)
+  sosTriggered       Boolean             @default(false)
+  status             SafetySessionStatus @default(active)
+  startedAt          DateTime            @default(now())
+  endedAt            DateTime?
+  guardians          SafetySessionGuardian[]
+  checkIns           SafetyCheckIn[]
+
+  @@unique([userId, workoutId])
+  @@index([userId, startedAt])
+}
+
+model SafetySessionGuardian {
+  id        String           @id @default(cuid())
+  sessionId String
+  session   SafetySession    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  contactId String
+  contact   EmergencyContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, contactId])
+  @@index([sessionId])
+  @@index([contactId])
+}
+
+model SafetyCheckIn {
+  id        String        @id @default(cuid())
+  sessionId String
+  session   SafetySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  status    String
+  createdAt DateTime      @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+/// Cached MoveAI LLM text (daily insight, weekly/monthly summary, projection narration).
+model MoveAiInsight {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        String   // insight | summary_weekly | summary_monthly | projection
+  dayKey      String   // YYYY-MM-DD or period key (e.g. 2026-W30, 2026-07)
+  language    String   @default("en")
+  text        String
+  contextHash String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, kind, dayKey, language])
+  @@index([userId, kind, dayKey])
+}
+
+/// Accepted MoveAI weekly goals — tracked separately from fixed daily mission templates.
+model MoveAiGoal {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weekStart    String    // YYYY-MM-DD (Monday of week)
+  weeklySteps  Int
+  workouts     Int
+  weeklyKm     Float
+  status       String    @default("active") // active | completed | cancelled
+  acceptedAt   DateTime  @default(now())
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId, weekStart])
+  @@index([userId, status])
+}
+
+/// Optional provider usage metadata for cost monitoring (no full prompts).
+model MoveAiUsage {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint     String
+  provider     String   @default("gemini")
+  model        String?
+  success      Boolean  @default(true)
+  cached       Boolean  @default(false)
+  inputChars   Int      @default(0)
+  outputChars  Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([endpoint, createdAt])
 }

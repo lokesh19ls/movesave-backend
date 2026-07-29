@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { parseDurationSeconds } from './parse-duration';
 
 const JWT_SECRET = process.env.JWT_SECRET ?? 'dev-secret-change-in-production';
 
@@ -8,9 +9,7 @@ export interface TokenPayload {
 }
 
 export function signToken(payload: TokenPayload): string {
-  const expiresIn = process.env.JWT_EXPIRES_IN
-    ? parseInt(process.env.JWT_EXPIRES_IN, 10)
-    : 604800; // 7 days in seconds
+  const expiresIn = parseDurationSeconds(process.env.JWT_EXPIRES_IN, 604800);
   return jwt.sign(payload, JWT_SECRET, { expiresIn });
 }
 

@@ -1,6 +1,8 @@
 import bcrypt from 'bcrypt';
 import { prisma } from '../lib/prisma';
+import { phoneLookupVariants } from '../lib/phone';
 import { signToken } from '../lib/jwt';
+import { awardDailyLoginXp } from './xp.service';
 import type { RegisterInput, LoginInput } from '../schemas/auth.schema';
 
 const SALT_ROUNDS = 10;
@@ -33,6 +35,17 @@ export async function register(input: RegisterInput) {
       hasBike: hasBike ?? undefined,
       hasCar: hasCar ?? undefined,
     },
+    select: {
+      id: true,
+      userId: true,
+      email: true,
+      phone: true,
+      name: true,
+      displayName: true,
+      hasBike: true,
+      hasCar: true,
+      avatarUpdatedAt: true,
+    },
   });
   const token = signToken({ userId: user.id, email: user.email });
   return {
@@ -46,15 +59,36 @@ export async function register(input: RegisterInput) {
       displayName: user.displayName,
       hasBike: user.hasBike,
       hasCar: user.hasCar,
+      avatarUpdatedAt: user.avatarUpdatedAt,
     },
   };
 }
 
 export async function login(input: LoginInput) {
-  const user = await prisma.user.findUnique({ where: { email: input.email } });
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: {
+      id: true,
+      userId: true,
+      email: true,
+      phone: true,
+      name: true,
+      displayName: true,
+      hasBike: true,
+      hasCar: true,
+      passwordHash: true,
+      avatarUpdatedAt: true,
+      avatarData: true,
+    },
+  });
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
     throw new Error('Invalid email or password');
   }
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { lastLoginAt: new Date() },
+  });
+  awardDailyLoginXp(user.id).catch(() => {});
   const token = signToken({ userId: user.id, email: user.email });
   return {
     token,
@@ -67,22 +101,21 @@ export async function login(input: LoginInput) {
       displayName: user.displayName,
       hasBike: user.hasBike,
       hasCar: user.hasCar,
+      avatarUpdatedAt: user.avatarData ? user.avatarUpdatedAt : null,
     },
   };
 }
 
 export async function getUserByPhone(phone: string) {
-  return prisma.user.findUnique({
-    where: { phone },
+  const variants = phoneLookupVariants(phone);
+  return prisma.user.findFirst({
+    where: { phone: { in: variants } },
     select: { id: true, phone: true },
   });
 }
 
 export async function resetPasswordByPhone(phone: string, newPassword: string) {
-  const existing = await prisma.user.findUnique({
-    where: { phone },
-    select: { id: true },
-  });
+  const existing = await getUserByPhone(phone);
   if (!existing) {
     throw new Error('User not found');
   }

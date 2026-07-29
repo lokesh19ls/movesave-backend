@@ -8,18 +8,28 @@ jest.mock('../lib/prisma', () => {
   };
   return {
     prisma: {
-      $transaction: jest.fn((fn: (tx: { workoutPushSession: typeof workoutPushSession }) => Promise<unknown>) =>
-        fn({ workoutPushSession })
-      ),
+      $transaction: jest.fn((arg: unknown) => {
+        if (typeof arg === 'function') {
+          return (arg as (tx: { workoutPushSession: typeof workoutPushSession }) => Promise<unknown>)(
+            { workoutPushSession }
+          );
+        }
+        return Promise.all(arg as Promise<unknown>[]);
+      }),
       user: {
         findUnique: jest.fn(),
         create: jest.fn(),
         findFirst: jest.fn(),
+        update: jest.fn(),
       },
       activity: {
         create: jest.fn(),
         findMany: jest.fn(),
         findFirst: jest.fn(),
+        aggregate: jest.fn().mockResolvedValue({
+          _count: { id: 0 },
+          _sum: { distanceKm: 0, moneySaved: 0, steps: 0, calories: 0 },
+        }),
       },
       challenge: {
         findMany: jest.fn(),
@@ -49,6 +59,53 @@ jest.mock('../lib/prisma', () => {
         create: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
       },
+      admin: {
+        findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      feedback: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      xpTransaction: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      userMissionDay: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn(),
+        upsert: jest.fn().mockResolvedValue({}),
+        update: jest.fn(),
+      },
+      chest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockResolvedValue({
+          id: 'chest-1',
+          rarity: 'common',
+          source: 'workout',
+          earnedAt: new Date(),
+        }),
+        update: jest.fn(),
+      },
+      chestProgressEvent: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      userInventoryItem: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
     },
   };
 });
@@ -56,10 +113,11 @@ jest.mock('../lib/prisma', () => {
 import app from '../app';
 import { prisma } from '../lib/prisma';
 import { signToken } from '../lib/jwt';
+import { signAdminToken } from '../lib/admin-jwt';
 
 type MockedPrisma = {
   $transaction: jest.Mock;
-  user: { findUnique: jest.Mock; create: jest.Mock; findFirst: jest.Mock };
+  user: { findUnique: jest.Mock; create: jest.Mock; findFirst: jest.Mock; update: jest.Mock };
   activity: { create: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock };
   challenge: { findMany: jest.Mock; findFirst: jest.Mock };
   challengeParticipant: { create: jest.Mock; findMany: jest.Mock; deleteMany: jest.Mock };
@@ -73,6 +131,20 @@ type MockedPrisma = {
     deleteMany: jest.Mock;
   };
   chatMessage: { create: jest.Mock; findMany: jest.Mock };
+  admin: { findUnique: jest.Mock; findMany: jest.Mock; create: jest.Mock; update: jest.Mock };
+  feedback: { count: jest.Mock; findMany: jest.Mock; update: jest.Mock; delete: jest.Mock };
+  xpTransaction: {
+    findUnique: jest.Mock;
+    findFirst: jest.Mock;
+    create: jest.Mock;
+    groupBy: jest.Mock;
+  };
+  userMissionDay: {
+    findMany: jest.Mock;
+    findUnique: jest.Mock;
+    upsert: jest.Mock;
+    update: jest.Mock;
+  };
 };
 const mockedPrisma = prisma as unknown as MockedPrisma;
 
@@ -99,6 +171,8 @@ describe('API Endpoints', () => {
       displayName: 'Test',
       hasBike: null,
       hasCar: null,
+      avatarUpdatedAt: null,
+      avatarData: null,
       passwordHash: 'hashed',
       heightCm: null,
       createdAt: new Date(),
@@ -127,6 +201,7 @@ describe('API Endpoints', () => {
         email: 'test@example.com',
         name: 'Test',
         displayName: 'Test',
+        avatarUrl: null,
       });
     });
 
@@ -210,6 +285,94 @@ describe('API Endpoints', () => {
     });
   });
 
+  describe('Auth OTP (MSG91 client-side)', () => {
+    const originalFetch = global.fetch;
+    const originalAuthKey = process.env.MSG91_AUTH_KEY;
+
+    beforeEach(() => {
+      process.env.MSG91_AUTH_KEY = 'test-authkey';
+    });
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+      if (originalAuthKey === undefined) delete process.env.MSG91_AUTH_KEY;
+      else process.env.MSG91_AUTH_KEY = originalAuthKey;
+    });
+
+    it('POST /auth/otp/send - directs client to Flutter SDK', async () => {
+      const res = await request(app)
+        .post('/auth/otp/send')
+        .send({ phone: '9876543210' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('OTP_CLIENT_SIDE');
+    });
+
+    it('POST /auth/otp/verify - verifies accessToken', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          type: 'success',
+          message: 'verified',
+          identifier: '919876543210',
+        }),
+      }) as unknown as typeof fetch;
+
+      const res = await request(app)
+        .post('/auth/otp/verify')
+        .send({ accessToken: 'jwt-from-flutter' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.verified).toBe(true);
+    });
+  });
+
+  describe('Admin API', () => {
+    const adminUser = {
+      id: 'admin-1',
+      email: 'admin@moveandsave.app',
+      passwordHash: 'hashed',
+      name: 'Super Admin',
+      role: 'superadmin',
+      isActive: true,
+    };
+
+    it('POST /admin/auth/login - returns accessToken', async () => {
+      const bcrypt = require('bcrypt');
+      jest.spyOn(bcrypt, 'compare').mockResolvedValue(true);
+      mockedPrisma.admin.findUnique.mockResolvedValue(adminUser);
+
+      const res = await request(app)
+        .post('/admin/auth/login')
+        .send({ email: 'admin@moveandsave.app', password: 'admin123' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.accessToken).toBeDefined();
+      expect(res.body.user.role).toBe('superadmin');
+    });
+
+    it('GET /admin/dashboard - 401 without token', async () => {
+      const res = await request(app).get('/admin/dashboard');
+      expect(res.status).toBe(401);
+    });
+
+    it('GET /admin/system-info - returns version with admin token', async () => {
+      const token = signAdminToken({
+        adminId: 'admin-1',
+        email: 'admin@moveandsave.app',
+        role: 'superadmin',
+      });
+
+      const res = await request(app)
+        .get('/admin/system-info')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.systemInfo).toHaveProperty('apiVersion');
+      expect(res.body.systemInfo).toHaveProperty('uptime');
+    });
+  });
+
   describe('Activities', () => {
     const mockResolveUser = (id: string) => {
       mockedPrisma.user.findFirst.mockImplementation((args: { where?: { OR?: Array<{ id?: string; userId?: string }> } }) => {
@@ -217,17 +380,28 @@ describe('API Endpoints', () => {
         const lookupId = or[0]?.id ?? or[0]?.userId;
         return Promise.resolve(lookupId ? { id: lookupId } : null);
       });
+      mockedPrisma.user.findUnique.mockResolvedValue({
+        id,
+        chestProgress: 0,
+        lifetimeXp: 0,
+        coins: 0,
+        unlockedRewards: [],
+        treeGrowthPercent: 0,
+        equippedReward: null,
+        passwordHash: 'hashed',
+      });
     };
 
-    it('GET /activities/types - returns workout options', async () => {
+    it('GET /activities/types - returns four workout options only', async () => {
       const res = await request(app).get('/activities/types');
       expect(res.status).toBe(200);
-      expect(Array.isArray(res.body)).toBe(true);
-      expect(res.body.length).toBeGreaterThan(0);
-      expect(res.body[0]).toHaveProperty('workoutId');
-      expect(res.body[0]).toHaveProperty('type');
-      expect(res.body[0]).toHaveProperty('name');
-      expect(res.body[0]).toHaveProperty('description');
+      expect(res.body).toEqual([
+        expect.objectContaining({ workoutId: 'walking', type: 'walking', name: 'Walking' }),
+        expect.objectContaining({ workoutId: 'running', type: 'running', name: 'Running' }),
+        expect.objectContaining({ workoutId: 'jogging', type: 'jogging', name: 'Jogging' }),
+        expect.objectContaining({ workoutId: 'cycling', type: 'cycling', name: 'Cycling' }),
+      ]);
+      expect(res.body).toHaveLength(4);
     });
 
     const mockActivity = {
@@ -277,12 +451,13 @@ describe('API Endpoints', () => {
         });
 
       expect(res.status).toBe(201);
-      expect(res.body).toMatchObject({
+      expect(res.body.activity).toMatchObject({
         type: 'walking',
         distanceKm: 2.5,
         steps: 3200,
         durationMin: 25,
       });
+      expect(res.body.chest).toBeTruthy();
     });
 
     it('POST /activities/track - 400 when userId missing', async () => {
@@ -342,12 +517,13 @@ describe('API Endpoints', () => {
         });
 
       expect(res.status).toBe(201);
-      expect(res.body).toMatchObject({
+      expect(res.body.activity).toMatchObject({
         type: 'walking',
         distanceKm: 2.5,
         steps: 3200,
         durationMin: 25,
       });
+      expect(res.body.chest).toBeTruthy();
     });
 
     it('POST /activities/track - uses userId from Bearer token', async () => {
@@ -373,7 +549,7 @@ describe('API Endpoints', () => {
         });
 
       expect(res.status).toBe(201);
-      expect(res.body.userId).toBe('user-from-token');
+      expect(res.body.activity.userId).toBe('user-from-token');
       expect(mockedPrisma.activity.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -433,8 +609,8 @@ describe('API Endpoints', () => {
         });
 
       expect(res.status).toBe(201);
-      expect(res.body.routePath).toEqual(routePath);
-      expect(res.body.hasRoute).toBe(true);
+      expect(res.body.activity.routePath).toEqual(routePath);
+      expect(res.body.activity.hasRoute).toBe(true);
       expect(mockedPrisma.activity.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -618,6 +794,67 @@ describe('API Endpoints', () => {
         .send({ message: 'Give me a diagnosis for chest pain' });
 
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe('Profile avatar', () => {
+    const jpegHeader = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+    it('PUT /users/me/avatar - 401 without auth', async () => {
+      const res = await request(app)
+        .put('/users/me/avatar')
+        .attach('avatar', jpegHeader, { filename: 'a.jpg', contentType: 'image/jpeg' });
+      expect(res.status).toBe(401);
+    });
+
+    it('PUT /users/me/avatar - uploads and returns avatarUrl', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      const now = new Date();
+      mockedPrisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
+      mockedPrisma.user.update.mockResolvedValue({
+        userId: 'johndoe',
+        avatarUpdatedAt: now,
+      });
+
+      const res = await request(app)
+        .put('/users/me/avatar')
+        .set('Authorization', `Bearer ${token}`)
+        .attach('avatar', jpegHeader, { filename: 'a.jpg', contentType: 'image/jpeg' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.avatarUrl).toContain('/users/johndoe/avatar?v=');
+    });
+
+    it('GET /users/:userId/avatar - 404 when no avatar', async () => {
+      mockedPrisma.user.findFirst.mockResolvedValue(null);
+      const res = await request(app).get('/users/johndoe/avatar');
+      expect(res.status).toBe(404);
+    });
+
+    it('GET /users/:userId/avatar - serves image bytes', async () => {
+      const now = new Date();
+      mockedPrisma.user.findFirst.mockResolvedValue({
+        avatarData: jpegHeader,
+        avatarMime: 'image/jpeg',
+        avatarUpdatedAt: now,
+      });
+
+      const res = await request(app).get('/users/johndoe/avatar');
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('image/jpeg');
+      expect(res.body.length).toBeGreaterThan(0);
+    });
+
+    it('DELETE /users/me/avatar - clears avatar', async () => {
+      const token = signToken({ userId: 'user-1', email: 'a@b.com' });
+      mockedPrisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
+      mockedPrisma.user.update.mockResolvedValue({});
+
+      const res = await request(app)
+        .delete('/users/me/avatar')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
     });
   });
 

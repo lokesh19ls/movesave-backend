@@ -1,7 +1,6 @@
 import { ActivityType, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import type { TrackActivityInput } from '../schemas/activity.schema';
-import type { CustomWorkoutInput } from '../schemas/activity.schema';
 import { ACTIVITY_OPTIONS } from '../constants/activity-types';
 
 export type RoutePoint = { lat: number; lng: number };
@@ -165,39 +164,6 @@ export async function createActivity(input: TrackActivityInput, userIdOrHandle: 
   return formatActivityDetail(created);
 }
 
-export async function createCustomWorkout(input: CustomWorkoutInput, userIdOrHandle: string) {
-  const userId = await resolveUserId(userIdOrHandle);
-  if (!userId) throw new Error('User not found');
-
-  return prisma.customWorkout.create({
-    data: {
-      userId,
-      name: input.name.trim(),
-      description: input.description?.trim() ?? null,
-      type: input.type as ActivityType,
-    },
-  });
-}
-
-export async function getWorkoutTypes(userId?: string) {
-  if (!userId) return ACTIVITY_OPTIONS;
-
-  const internalId = await resolveUserId(userId);
-  if (!internalId) return ACTIVITY_OPTIONS;
-
-  const custom = await prisma.customWorkout.findMany({
-    where: { userId: internalId },
-    orderBy: { createdAt: 'desc' },
-  });
-
-  const customMapped = custom.map((w) => ({
-    workoutId: `custom:${w.id}`,
-    type: w.type,
-    name: w.name,
-    description: w.description ?? 'Custom workout',
-    showMap: true,
-    isCustom: true,
-  }));
-
-  return [...ACTIVITY_OPTIONS, ...customMapped];
+export async function getWorkoutTypes() {
+  return ACTIVITY_OPTIONS;
 }

@@ -37,6 +37,7 @@ cat > deploy/.ebextensions/01-node.config << 'EOF'
 option_settings:
   aws:elasticbeanstalk:application:environment:
     NODE_ENV: production
+    API_PUBLIC_URL: http://movesave2.eu-north-1.elasticbeanstalk.com
 EOF
 
 # Platform hook for Prisma migrations (runs on app deploy)
@@ -106,6 +107,13 @@ echo "   - JWT_SECRET          (secure random string for production)"
 echo "   - JWT_EXPIRES_IN      (optional, default 604800)"
 echo "   - ONESIGNAL_APP_ID    (optional, for push notifications)"
 echo "   - ONESIGNAL_REST_API_KEY (optional, for push notifications)"
-echo "   - CRON_TIMEZONE       (optional, default UTC, e.g. America/New_York)"
+echo "   - GEMINI_API_KEY        (optional, for AI Coach)"
+echo "   - GEMINI_MODEL          (optional, default gemini-2.0-flash)"
+echo "   - MSG91_AUTH_KEY         (server: verifyAccessToken after Flutter SDK)"
+echo "   - MSG91_WIDGET_ID        (Flutter SDK only, not server SMS)"
+echo "   - MSG91_AUTH_TOKEN       (Flutter SDK only)"
+echo "   - ADMIN_EMAIL           (default admin login email)"
+echo "   - ADMIN_PASSWORD        (default admin login password)"
+echo "   - API_PUBLIC_URL        (optional, for absolute avatar URLs)"
 echo "3. DATABASE_URL must use 'postgres' db: .../postgres?schema=public&sslmode=require"
 echo "4. db:push and db:seed run automatically on each deploy (from EB instance)"

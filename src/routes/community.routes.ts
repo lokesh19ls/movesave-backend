@@ -9,6 +9,7 @@ import {
   type LeaderboardPeriod,
 } from '../services/community.service';
 import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.middleware';
+import { getApiBaseUrl } from '../lib/avatar-url';
 
 const router = Router();
 
@@ -27,7 +28,13 @@ router.get('/leaderboards', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
 
-    const leaderboard = await getLeaderboard(filter, period, limit, req.userId);
+    const leaderboard = await getLeaderboard(
+      filter,
+      period,
+      limit,
+      req.userId,
+      getApiBaseUrl(req)
+    );
     res.json(leaderboard);
   } catch (error) {
     console.error('Leaderboard error:', error);
@@ -75,7 +82,7 @@ router.post('/challenges/:id/leave', requireAuth, async (req: AuthRequest, res) 
 router.get('/feed', async (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit as string) || 30, 100);
-    const feed = await getFeed(limit);
+    const feed = await getFeed(limit, getApiBaseUrl(req));
     res.json(feed);
   } catch (error) {
     console.error('Feed error:', error);

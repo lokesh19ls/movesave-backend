@@ -71,7 +71,7 @@ Headers: `Authorization: Bearer <token>` (optional; if omitted, include userId i
 }
 ```
 
-Activity types: `walking`, `running`, `jogging`, `cycling`, `hiking`, `stairClimbing`, `skippingRope`, `rowing`, `elliptical`, `swimming`
+Activity types (choose-workout API): `walking`, `running`, `jogging`, `cycling`
 
 ---
 

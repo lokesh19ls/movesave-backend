@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import {
   createActivity,
-  createCustomWorkout,
   getActivitiesByUser,
   getActivityById,
   getWorkoutTypes,
@@ -11,48 +10,58 @@ import {
   trackActivitySchema,
   activityStartSchema,
   activityProgressSchema,
-  customWorkoutSchema,
 } from '../schemas/activity.schema';
 import * as pushService from '../services/push.service';
 import { schedulePostWorkoutAiInsight } from '../services/ai-coaching.service';
+import { awardWorkoutXp } from '../services/xp.service';
+import { awardWorkoutChestProgress } from '../services/chest.service';
 import { ZodError } from 'zod';
 import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.middleware';
 
 const router = Router();
 
-// GET /activities/types - Choose activity (list of workout options)
-router.get('/types', optionalAuth, async (req: AuthRequest, res) => {
-  const types = await getWorkoutTypes(req.userId);
-  res.json(types);
-});
-
-// POST /activities/types/custom - Add a custom workout type for current user
-router.post('/types/custom', requireAuth, async (req: AuthRequest, res) => {
+async function completeActivityWithSideEffects(
+  userId: string,
+  activity: Awaited<ReturnType<typeof createActivity>>,
+  workoutSessionId: string
+) {
+  const pushResult = await pushService.notifyActivityComplete(
+    activity.userId,
+    {
+      moneySaved: activity.moneySaved,
+      distanceKm: activity.distanceKm,
+      type: activity.type,
+    },
+    workoutSessionId
+  );
+  checkAndNotifyChallengeCompletion(
+    activity.userId,
+    {
+      distanceKm: activity.distanceKm,
+      moneySaved: activity.moneySaved,
+      steps: activity.steps,
+    },
+    activity.id
+  ).catch(() => {});
+  schedulePostWorkoutAiInsight(userId, activity.id);
+  let xp = null;
   try {
-    const parsed = customWorkoutSchema.parse(req.body);
-    const created = await createCustomWorkout(parsed, req.userId!);
-    res.status(201).json({
-      id: created.id,
-      workoutId: `custom:${created.id}`,
-      name: created.name,
-      description: created.description,
-      type: created.type,
-      isCustom: true,
-    });
-  } catch (error) {
-    if (error instanceof ZodError) {
-      res.status(400).json({
-        error: 'Validation failed',
-        details: error.errors.map((e) => ({ path: e.path.join('.'), message: e.message })),
-      });
-      return;
-    }
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
-      res.status(409).json({ error: 'Custom workout name already exists' });
-      return;
-    }
-    res.status(500).json({ error: 'Failed to create custom workout' });
+    xp = await awardWorkoutXp(userId, activity);
+  } catch (err) {
+    console.error('XP award error:', err);
   }
+  let chest = null;
+  try {
+    chest = await awardWorkoutChestProgress(userId, activity.id);
+  } catch (err) {
+    console.error('Chest progress error:', err);
+  }
+  return { pushResult, xp, chest };
+}
+
+// GET /activities/types - Choose activity (walking, running, jogging, cycling only)
+router.get('/types', optionalAuth, async (_req: AuthRequest, res) => {
+  res.json(await getWorkoutTypes());
 });
 
 // POST /activities/start - Called when user starts exercise; sends motivational push
@@ -122,28 +131,15 @@ router.post('/track', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
     const activity = await createActivity(parsed, userId);
-    const pushResult = await pushService.notifyActivityComplete(
-      activity.userId,
-      {
-        moneySaved: activity.moneySaved,
-        distanceKm: activity.distanceKm,
-        type: activity.type,
-      },
+    const { pushResult, xp, chest } = await completeActivityWithSideEffects(
+      userId,
+      activity,
       parsed.workoutSessionId
     );
-    checkAndNotifyChallengeCompletion(
-      activity.userId,
-      {
-        distanceKm: activity.distanceKm,
-        moneySaved: activity.moneySaved,
-        steps: activity.steps,
-      },
-      activity.id
-    ).catch(() => {});
-    schedulePostWorkoutAiInsight(userId, activity.id);
     res.status(201).json({
-      ...activity,
-      pushNotification: pushResult,
+      activity: { ...activity, pushNotification: pushResult },
+      xp,
+      chest,
     });
   } catch (error) {
     if (error instanceof ZodError) {
@@ -171,28 +167,15 @@ router.post('/complete', optionalAuth, async (req: AuthRequest, res) => {
       return;
     }
     const activity = await createActivity(parsed, userId);
-    const pushResult = await pushService.notifyActivityComplete(
-      activity.userId,
-      {
-        moneySaved: activity.moneySaved,
-        distanceKm: activity.distanceKm,
-        type: activity.type,
-      },
+    const { pushResult, xp, chest } = await completeActivityWithSideEffects(
+      userId,
+      activity,
       parsed.workoutSessionId
     );
-    checkAndNotifyChallengeCompletion(
-      activity.userId,
-      {
-        distanceKm: activity.distanceKm,
-        moneySaved: activity.moneySaved,
-        steps: activity.steps,
-      },
-      activity.id
-    ).catch(() => {});
-    schedulePostWorkoutAiInsight(userId, activity.id);
     res.status(201).json({
-      ...activity,
-      pushNotification: pushResult,
+      activity: { ...activity, pushNotification: pushResult },
+      xp,
+      chest,
     });
   } catch (error) {
     if (error instanceof ZodError) {

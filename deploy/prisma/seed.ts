@@ -204,6 +204,41 @@ async function main() {
   }
 
   console.log('Seed challenges created');
+
+  const adminHash = await bcrypt.hash(process.env.ADMIN_PASSWORD ?? 'admin123', 10);
+  const adminEmail = (process.env.ADMIN_EMAIL ?? 'admin@moveandsave.app').toLowerCase();
+  await prisma.admin.upsert({
+    where: { email: adminEmail },
+    update: { passwordHash: adminHash, name: 'Super Admin', role: 'superadmin' },
+    create: {
+      email: adminEmail,
+      passwordHash: adminHash,
+      name: 'Super Admin',
+      role: 'superadmin',
+    },
+  });
+  console.log('Seed admin:', adminEmail);
+
+  const feedbackCount = await prisma.feedback.count();
+  if (feedbackCount === 0) {
+    await prisma.feedback.createMany({
+      data: [
+        {
+          userId: demoUser.id,
+          rating: 5,
+          message: 'Great app for tracking walks and savings!',
+          isResolved: false,
+        },
+        {
+          userId: testUser.id,
+          rating: 4,
+          message: 'Would love more challenge types.',
+          isResolved: true,
+        },
+      ],
+    });
+    console.log('Seed feedback created');
+  }
 }
 
 main()

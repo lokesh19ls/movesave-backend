@@ -62,3 +62,4 @@ export function scheduleWorkoutReminders(): void {
   );
   console.log(`[Cron] Workout reminders scheduled every minute (${CRON_TIMEZONE})`);
 }
+

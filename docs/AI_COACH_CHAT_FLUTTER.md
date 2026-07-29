@@ -1,6 +1,6 @@
 # MoveSave AI — Flutter API Contract
 
-Base URL: `http://movesave1.us-east-1.elasticbeanstalk.com`  
+Base URL: `http://movesave2.eu-north-1.elasticbeanstalk.com`  
 Auth: `Authorization: Bearer <JWT>` on all routes below.
 
 ## Prerequisites (server)

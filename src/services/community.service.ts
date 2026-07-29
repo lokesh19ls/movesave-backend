@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import * as pushService from './push.service';
+import { avatarUrlForUser } from './avatar.service';
 
 export type LeaderboardFilter = 'distance' | 'moneySaved';
 export type LeaderboardPeriod = 'week' | 'month';
@@ -8,7 +9,8 @@ export async function getLeaderboard(
   filter: LeaderboardFilter,
   period: LeaderboardPeriod,
   limit = 50,
-  currentUserId?: string
+  currentUserId?: string,
+  apiBaseUrl?: string
 ) {
   const now = new Date();
   const start = new Date(now);
@@ -20,12 +22,29 @@ export async function getLeaderboard(
 
   const activities = await prisma.activity.findMany({
     where: { createdAt: { gte: start, lte: now } },
-    include: { user: { select: { id: true, name: true, displayName: true } } },
+    include: {
+      user: {
+        select: {
+          id: true,
+          userId: true,
+          name: true,
+          displayName: true,
+          avatarUpdatedAt: true,
+          avatarData: true,
+        },
+      },
+    },
   });
 
   const agg = new Map<
     string,
-    { userId: string; displayName: string; value: number }
+    {
+      userId: string;
+      userHandle: string;
+      displayName: string;
+      value: number;
+      avatarUpdatedAt: Date | null;
+    }
   >();
 
   for (const a of activities) {
@@ -39,8 +58,10 @@ export async function getLeaderboard(
 
     agg.set(key, {
       userId: a.userId,
+      userHandle: a.user.userId,
       displayName,
       value: Math.round(value * 100) / 100,
+      avatarUpdatedAt: a.user.avatarData ? a.user.avatarUpdatedAt : null,
     });
   }
 
@@ -51,6 +72,13 @@ export async function getLeaderboard(
     value: e.value,
     rank: i + 1,
     isCurrentUser: currentUserId ? e.userId === currentUserId : false,
+    avatarUrl:
+      apiBaseUrl && e.avatarUpdatedAt
+        ? avatarUrlForUser(apiBaseUrl, {
+            userId: e.userHandle,
+            avatarUpdatedAt: e.avatarUpdatedAt,
+          })
+        : null,
   }));
 }
 
@@ -201,12 +229,21 @@ export async function getChallenges(userId?: string) {
   return rows.sort((a, b) => (a.isCompleted === b.isCompleted ? 0 : a.isCompleted ? 1 : -1));
 }
 
-export async function getFeed(limit = 30) {
+export async function getFeed(limit = 30, apiBaseUrl?: string) {
   const activities = await prisma.activity.findMany({
     orderBy: { createdAt: 'desc' },
     take: limit,
     include: {
-      user: { select: { id: true, name: true, displayName: true } },
+      user: {
+        select: {
+          id: true,
+          userId: true,
+          name: true,
+          displayName: true,
+          avatarUpdatedAt: true,
+          avatarData: true,
+        },
+      },
     },
   });
 
@@ -214,6 +251,13 @@ export async function getFeed(limit = 30) {
     id: a.id,
     userId: a.user.id,
     userName: a.user.displayName ?? a.user.name ?? 'Anonymous',
+    avatarUrl:
+      apiBaseUrl && a.user.avatarData && a.user.avatarUpdatedAt
+        ? avatarUrlForUser(apiBaseUrl, {
+            userId: a.user.userId,
+            avatarUpdatedAt: a.user.avatarUpdatedAt,
+          })
+        : null,
     session: {
       type: a.type,
       distanceKm: a.distanceKm,

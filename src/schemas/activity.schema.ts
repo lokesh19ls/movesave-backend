@@ -53,11 +53,3 @@ export const activityProgressSchema = z.object({
   durationMin: z.number().int().min(0),
   type: z.string().optional(),
 });
-
-export const customWorkoutSchema = z.object({
-  name: z.string().min(1, 'name is required').max(80),
-  description: z.string().max(240).optional(),
-  type: ActivityTypeEnum.default('running'),
-});
-
-export type CustomWorkoutInput = z.infer<typeof customWorkoutSchema>;
