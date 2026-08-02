@@ -6,8 +6,19 @@ import {
 } from '@google/generative-ai';
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-2.0-flash';
-const GEMINI_MODEL_FALLBACKS = ['gemini-2.0-flash', 'gemini-1.5-flash-latest', 'gemini-1.5-flash'];
+
+/**
+ * Free-tier default: Flash Lite models that still have quota.
+ * Gemini 2.0 Flash is 0/0 on free tier and causes constant 429s.
+ * Prefer Flash Lite (higher free RPD on current AI Studio limits).
+ */
+const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-2.5-flash-lite';
+const GEMINI_MODEL_FALLBACKS = [
+  'gemini-2.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-2.5-flash',
+];
 
 export function isGeminiConfigured(): boolean {
   return Boolean(GEMINI_API_KEY && GEMINI_API_KEY.length > 10);
@@ -36,16 +47,30 @@ function toSdkContents(contents: GeminiContent[]): Content[] {
   }));
 }
 
-async function withModelFallback<T>(
-  run: (modelName: string) => Promise<T>
-): Promise<T> {
+/** Retry next model on missing model OR free-tier quota exhaustion. */
+function shouldTryNextModel(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('404') ||
+    lower.includes('not found') ||
+    lower.includes('not_found') ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests')
+  );
+}
+
+async function withModelFallback<T>(run: (modelName: string) => Promise<T>): Promise<T> {
   let lastError: unknown;
   for (const modelName of modelsToTry()) {
     try {
       return await run(modelName);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('404') || msg.includes('not found') || msg.includes('NOT_FOUND')) {
+      if (shouldTryNextModel(err)) {
+        console.warn(`[Gemini] model ${modelName} failed, trying next:`, err instanceof Error ? err.message : err);
         lastError = err;
         continue;
       }
@@ -116,8 +141,8 @@ export async function* streamGeminiText(
       streamResult = await model.generateContentStream({ contents: toSdkContents(contents) });
       break;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('404') || msg.includes('not found') || msg.includes('NOT_FOUND')) {
+      if (shouldTryNextModel(err)) {
+        console.warn(`[Gemini] stream model ${modelName} failed, trying next:`, err instanceof Error ? err.message : err);
         lastError = err;
         continue;
       }
