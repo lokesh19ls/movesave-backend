@@ -47,6 +47,28 @@ export const moveAiAcceptGoalBodySchema = z.object({
   weeklyKm: z.number().min(0).max(2000),
 });
 
+const moveStressHistoryItemSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().trim().min(1).max(2000),
+});
+
+/** Finished on-device MoveStress review. Phone-use totals stay on the device. */
+export const moveStressNarrateBodySchema = z.object({
+  language: moveAiLanguageSchema.default('en'),
+  localScript: z.string().trim().min(1).max(8000),
+  context: moveAiContextSchema,
+});
+
+export const moveStressChatBodySchema = z.object({
+  language: moveAiLanguageSchema.default('en'),
+  message: z.string().trim().min(1).max(2000),
+  history: z.array(moveStressHistoryItemSchema).max(8).default([]),
+  context: moveAiContextSchema,
+});
+
+export type MoveStressNarrateBody = z.infer<typeof moveStressNarrateBodySchema>;
+export type MoveStressChatBody = z.infer<typeof moveStressChatBodySchema>;
+
 export type MoveAiInsightBody = z.infer<typeof moveAiInsightBodySchema>;
 export type MoveAiChatBody = z.infer<typeof moveAiChatBodySchema>;
 export type MoveAiExplainProjectionBody = z.infer<typeof moveAiExplainProjectionBodySchema>;

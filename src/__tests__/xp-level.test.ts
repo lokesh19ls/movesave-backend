@@ -52,12 +52,22 @@ describe('workout XP formula', () => {
     expect(xp).toBe(50 + 400 + 20);
   });
 
+  it('awards gym from duration and calories with zero distance', () => {
+    // base 50 + 45*3 + 42 = 227
+    expect(calculateWorkoutXp('gym', 0, 0, 420, 45)).toBe(227);
+  });
+
   it('clamps to min and max', () => {
     expect(calculateWorkoutXp('walking', 0, 0, 0)).toBe(50);
     expect(calculateWorkoutXp('cycling', 0, 100, 50000)).toBe(2500);
+    expect(calculateWorkoutXp('gym', 0, 0, 0, 0)).toBe(50);
   });
 
   it('derives coins from savings and calories', () => {
     expect(calculateWorkoutCoins(92, 420)).toBe(88);
+  });
+
+  it('derives gym coins from calories and duration when moneySaved is 0', () => {
+    expect(calculateWorkoutCoins(0, 420, 45, 'gym')).toBe(65);
   });
 });

@@ -64,25 +64,41 @@ export function calculateWorkoutXp(
   type: ActivityType | string,
   steps: number,
   distanceKm: number,
-  calories: number
+  calories: number,
+  durationMin = 0
 ): number {
   let xp = XP_WORKOUT_BASE;
 
-  if (WALK_TYPES.has(type)) {
+  if (type === 'gym') {
+    // Indoor gym: duration + calories (ignore distance/steps — often 0)
+    xp += Math.round(Math.max(0, durationMin) * 3);
+    xp += Math.round(calories / 10);
+  } else if (WALK_TYPES.has(type)) {
     xp += Math.floor(steps / 100) * 10;
+    xp += Math.round(calories / 10);
   } else if (RUN_TYPES.has(type)) {
     xp += Math.floor(steps / 100) * 15;
+    xp += Math.round(calories / 10);
   } else if (type === 'cycling') {
     xp += Math.round(distanceKm * 80);
+    xp += Math.round(calories / 10);
   } else {
     xp += Math.round(distanceKm * 40);
+    xp += Math.round(calories / 10);
   }
 
-  xp += Math.round(calories / 10);
   return Math.min(XP_MAX_WORKOUT, Math.max(XP_MIN_WORKOUT, xp));
 }
 
-export function calculateWorkoutCoins(moneySaved: number, calories: number): number {
+export function calculateWorkoutCoins(
+  moneySaved: number,
+  calories: number,
+  durationMin = 0,
+  type?: string
+): number {
+  if (type === 'gym') {
+    return Math.max(5, Math.round(calories / 10 + Math.max(0, durationMin) * 0.5));
+  }
   return Math.max(5, Math.round(moneySaved * 0.5 + calories / 10));
 }
 
@@ -341,9 +357,15 @@ export async function awardWorkoutXp(
     activity.type,
     activity.steps,
     activity.distanceKm,
-    activity.calories
+    activity.calories,
+    activity.durationMin
   );
-  const coinsGained = calculateWorkoutCoins(activity.moneySaved, activity.calories);
+  const coinsGained = calculateWorkoutCoins(
+    activity.moneySaved,
+    activity.calories,
+    activity.durationMin,
+    activity.type
+  );
 
   const streaksBefore = await getStreaks(userId);
   const { previousLevel, newLevel, unlockedReward } = await applyXpGain(

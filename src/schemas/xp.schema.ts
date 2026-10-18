@@ -3,9 +3,9 @@ import { z } from 'zod';
 export const awardXpSchema = z.object({
   activityId: z.string().min(1),
   type: z.string(),
-  distanceKm: z.number().min(0),
+  distanceKm: z.number().min(0).default(0),
   steps: z.number().int().min(0).default(0),
-  calories: z.number().min(0),
+  calories: z.number().min(0).default(0),
   durationMin: z.number().int().min(0).default(0),
   moneySaved: z.number().min(0).default(0),
 });

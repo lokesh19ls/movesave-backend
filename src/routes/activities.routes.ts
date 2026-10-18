@@ -59,7 +59,7 @@ async function completeActivityWithSideEffects(
   return { pushResult, xp, chest };
 }
 
-// GET /activities/types - Choose activity (walking, running, jogging, cycling only)
+// GET /activities/types - Choose activity (includes gym / MoveGym)
 router.get('/types', optionalAuth, async (_req: AuthRequest, res) => {
   res.json(await getWorkoutTypes());
 });

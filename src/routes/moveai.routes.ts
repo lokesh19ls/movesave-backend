@@ -7,8 +7,14 @@ import {
   moveAiExplainProjectionBodySchema,
   moveAiInsightBodySchema,
   moveAiSummaryBodySchema,
+  moveStressChatBodySchema,
+  moveStressNarrateBodySchema,
 } from '../schemas/moveai.schema';
 import * as moveAi from '../services/moveai.service';
+import {
+  chatMoveStressReview,
+  narrateMoveStressReview,
+} from '../services/movestress-narration.service';
 
 const router = Router();
 
@@ -54,6 +60,38 @@ router.post('/explain-projection', requireAuth, async (req: AuthRequest, res) =>
     res.json(result);
   } catch (error) {
     handleError(res, error, 'Failed to explain MoveAI projection');
+  }
+});
+
+/**
+ * POST /moveai/movestress/narrate — phrase a finished on-device MoveStress review.
+ * Unsafe or empty model text is replaced with localScript.
+ */
+router.post('/movestress/narrate', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = moveStressNarrateBodySchema.parse(req.body ?? {});
+    const result = await narrateMoveStressReview(req.userId!, body);
+    res.json(result);
+  } catch (error) {
+    handleError(res, error, 'Failed to narrate MoveStress review');
+  }
+});
+
+/**
+ * POST /moveai/movestress/chat — one follow-up about that same review.
+ * A non-200 response tells the app to speak its local answer.
+ */
+router.post('/movestress/chat', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const body = moveStressChatBodySchema.parse(req.body ?? {});
+    const result = await chatMoveStressReview(req.userId!, body);
+    if (!result?.text?.trim()) {
+      res.status(503).json({ error: 'MoveStress reply unavailable' });
+      return;
+    }
+    res.json(result);
+  } catch (error) {
+    handleError(res, error, 'Failed to answer MoveStress question');
   }
 });
 

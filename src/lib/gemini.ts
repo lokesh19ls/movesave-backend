@@ -101,15 +101,16 @@ export async function generateGeminiJson<T>(systemPrompt: string, userPrompt: st
 
 export async function generateGeminiText(
   systemPrompt: string,
-  contents: GeminiContent[]
+  contents: GeminiContent[],
+  options?: { temperature?: number; maxOutputTokens?: number }
 ): Promise<string> {
   return withModelFallback(async (modelName) => {
     const model = getClient().getGenerativeModel({
       model: modelName,
       systemInstruction: systemPrompt,
       generationConfig: {
-        temperature: 0.8,
-        maxOutputTokens: 1024,
+        temperature: options?.temperature ?? 0.8,
+        maxOutputTokens: options?.maxOutputTokens ?? 1024,
       },
     });
 

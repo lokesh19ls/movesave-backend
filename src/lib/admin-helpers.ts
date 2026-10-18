@@ -37,6 +37,7 @@ export function mapActivityTypeLabel(type: ActivityType): string {
   if (['walking', 'fastWalking', 'hiking', 'trekking'].includes(type)) return 'walk';
   if (['running', 'jogging'].includes(type)) return 'run';
   if (type === 'cycling') return 'cycling';
+  if (type === 'gym') return 'gym';
   return type;
 }
 

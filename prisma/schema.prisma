@@ -90,6 +90,7 @@ enum ActivityType {
   running
   jogging
   cycling
+  gym
   hiking
   stairClimbing
   skippingRope
@@ -124,11 +125,24 @@ model Activity {
   weatherDescription   String?
   notes                String?
   rating               Int?         // 1-5
+  /// MoveGym / Health Connect metadata
+  exerciseName         String?
+  muscleGroup          String?
+  caloriesSource       String?      // healthConnect | estimated | manual
+  healthConnectId      String?
+  avgHeartRate         Float?
+  maxHeartRate         Float?
+  minHeartRate         Float?
+  intensityScore       Float?
+  durationSeconds      Int?
+  workoutSessionId     String?
   createdAt            DateTime     @default(now())
 
   @@index([userId])
   @@index([userId, createdAt])
   @@index([createdAt])
+  @@index([userId, healthConnectId])
+  @@index([userId, workoutSessionId])
 }
 
 model Admin {

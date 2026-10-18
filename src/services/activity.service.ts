@@ -26,6 +26,16 @@ type ActivityRow = {
   weatherDescription: string | null;
   notes: string | null;
   rating: number | null;
+  exerciseName: string | null;
+  muscleGroup: string | null;
+  caloriesSource: string | null;
+  healthConnectId: string | null;
+  avgHeartRate: number | null;
+  maxHeartRate: number | null;
+  minHeartRate: number | null;
+  intensityScore: number | null;
+  durationSeconds: number | null;
+  workoutSessionId: string | null;
   createdAt: Date;
 };
 
@@ -114,14 +124,48 @@ export async function getActivityById(activityId: string, requestUserId: string)
   return formatActivityDetail(activity);
 }
 
+function resolveActiveDurationMin(input: TrackActivityInput): number {
+  const paused = input.pausedDurationMin ?? 0;
+  let durationMin = input.durationMin ?? 0;
+  if (input.durationSeconds != null && input.durationSeconds > 0) {
+    const fromSeconds = Math.max(1, Math.ceil(input.durationSeconds / 60));
+    durationMin = Math.max(durationMin, fromSeconds);
+  }
+  return Math.max(0, durationMin - paused);
+}
+
 export async function createActivity(input: TrackActivityInput, userIdOrHandle: string) {
   const userId = await resolveUserId(userIdOrHandle);
   if (!userId) throw new Error('User not found');
+
+  const clientId = input.id ?? input.workoutSessionId;
+
+  const existingBySession = await prisma.activity.findFirst({
+    where: {
+      userId,
+      OR: [{ id: clientId }, { workoutSessionId: input.workoutSessionId }],
+    },
+  });
+  if (existingBySession) {
+    return formatActivityDetail(existingBySession);
+  }
+
+  if (input.healthConnectId) {
+    const existingHc = await prisma.activity.findFirst({
+      where: { userId, healthConnectId: input.healthConnectId },
+    });
+    if (existingHc) {
+      return formatActivityDetail(existingHc);
+    }
+  }
+
   const createdAt = input.createdAt
-    ? (typeof input.createdAt === 'string' ? new Date(input.createdAt) : input.createdAt)
+    ? typeof input.createdAt === 'string'
+      ? new Date(input.createdAt)
+      : input.createdAt
     : undefined;
   const pausedDurationMin = input.pausedDurationMin ?? 0;
-  const activeDurationMin = Math.max(0, input.durationMin - pausedDurationMin);
+  const activeDurationMin = resolveActiveDurationMin(input);
 
   const routePoints = input.routePath ?? [];
   let startLat = input.startLat;
@@ -138,25 +182,36 @@ export async function createActivity(input: TrackActivityInput, userIdOrHandle: 
 
   const created = await prisma.activity.create({
     data: {
+      id: clientId,
       userId,
       type: input.type as ActivityType,
-      distanceKm: input.distanceKm,
-      steps: input.steps,
+      distanceKm: input.type === 'gym' ? input.distanceKm ?? 0 : input.distanceKm,
+      steps: input.steps ?? 0,
       durationMin: activeDurationMin,
       pausedDurationMin,
       calories: input.calories,
-      moneySaved: input.moneySaved,
-      co2Saved: input.co2Saved,
+      moneySaved: input.moneySaved ?? 0,
+      co2Saved: input.co2Saved ?? 0,
       startLat: startLat ?? null,
       startLng: startLng ?? null,
       endLat: endLat ?? null,
       endLng: endLng ?? null,
-      routePath: routePoints.length > 0 ? routePoints : undefined,
+      routePath: routePoints.length >= 2 ? routePoints : undefined,
       weatherTempC: input.weatherTempC ?? null,
       weatherCode: input.weatherCode ?? null,
       weatherDescription: input.weatherDescription ?? null,
       notes: input.notes ?? null,
       rating: input.rating ?? null,
+      exerciseName: input.exerciseName ?? (input.type === 'gym' ? 'Gym Workout' : null),
+      muscleGroup: input.muscleGroup ?? null,
+      caloriesSource: input.caloriesSource ?? null,
+      healthConnectId: input.healthConnectId ?? null,
+      avgHeartRate: input.avgHeartRate ?? null,
+      maxHeartRate: input.maxHeartRate ?? null,
+      minHeartRate: input.minHeartRate ?? null,
+      intensityScore: input.intensityScore ?? null,
+      durationSeconds: input.durationSeconds ?? null,
+      workoutSessionId: input.workoutSessionId,
       createdAt,
     },
   });

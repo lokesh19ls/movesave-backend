@@ -58,6 +58,47 @@ Language: ${languageDisplayName(language)}.
 Return plain text only (3–6 sentences).`;
 }
 
+/**
+ * MOVEBOT wording for a finished MoveStress review.
+ * The level was already chosen on the phone. Gemini only phrases it.
+ */
+export function buildMoveStressNarrateSystemPrompt(
+  language: string,
+  instructions: string[]
+): string {
+  return `${moveStressInstructionBlock(instructions)}
+
+Rewrite localScript in ${languageDisplayName(language)} as natural speech of about 20–35 seconds: the provisional level, one observation, one clarification, one suggestion, and a short closing.
+Use only numbers present in context. If that is not possible, return localScript unchanged.
+Reply with the spoken words only.`;
+}
+
+export function buildMoveStressChatSystemPrompt(
+  language: string,
+  instructions: string[]
+): string {
+  return `${moveStressInstructionBlock(instructions)}
+
+Answer the user's message in ${languageDisplayName(language)} in one to three sentences, using only the context and the conversation history.
+If the question is outside this review, say you can only talk about the MoveStress review you just finished.
+Use only numbers present in context. Reply with the spoken words only.`;
+}
+
+function moveStressInstructionBlock(instructions: string[]): string {
+  const lines = instructions.length
+    ? instructions.map((line, index) => `${index + 1}. ${line}`).join('\n')
+    : '1. Use only the measurements and labels in this context and the local script.';
+  return `You are MOVEBOT. Follow every instruction below.
+${lines}
+
+The MoveStress reading is already finished on the phone. You only phrase it.
+Do not invent minutes, steps, apps, or feelings.
+Never say Extreme unless level is extreme.
+Never say the person did not exercise. If no workout was recorded, say "No workout was recorded."
+Do not diagnose stress, and do not present a stress score.
+Do not name apps or ask for raw phone data.`;
+}
+
 export function buildSummarySystemPrompt(
   period: 'weekly' | 'monthly',
   language: string

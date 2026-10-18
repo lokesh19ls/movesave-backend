@@ -22,8 +22,10 @@ jest.mock('../lib/gemini', () => ({
 }));
 
 import app from '../app';
+import { generateGeminiText, isGeminiConfigured } from '../lib/gemini';
 import { prisma } from '../lib/prisma';
 import { signToken } from '../lib/jwt';
+import { acceptMoveStressSpeech } from '../services/movestress-narration.service';
 
 const mocked = prisma as unknown as {
   moveAiInsight: { findUnique: jest.Mock; upsert: jest.Mock };
@@ -73,6 +75,8 @@ const sampleContext = {
 describe('MoveAI API', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (isGeminiConfigured as jest.Mock).mockReturnValue(false);
+    (generateGeminiText as jest.Mock).mockReset();
     mocked.moveAiInsight.findUnique.mockResolvedValue(null);
     mocked.moveAiInsight.upsert.mockImplementation(async ({ create }: { create: unknown }) => create);
     mocked.moveAiUsage.create.mockResolvedValue({});
@@ -241,6 +245,154 @@ describe('MoveAI API', () => {
     expect(mocked.moveAiGoal.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId } })
     );
+  });
+
+  const localScript =
+    'Your provisional level is Low. A workout was recorded. This describes a wellness pattern. A comfortable walk is optional. That closes the review.';
+  const moveStressContext = {
+    instructions: [
+      'You are MOVEBOT, the Movesave wellness companion.',
+      'Never say Extreme unless level is extreme.',
+      'Do not invent a figure like 35.',
+    ],
+    level: 'low',
+    levelLabel: 'Low',
+    dayComplete: true,
+    measurements: [{ kind: 'steps', display: '4200 steps', measured: 4200 }],
+    selected: [],
+    packageName: 'com.instagram.android',
+    events: [{ package: 'com.instagram.android', type: 'MOVE_TO_FOREGROUND' }],
+  };
+  const safeNarration =
+    'Your provisional level is Low. The recorded steps are 4200. This is a wellness pattern, not a medical finding. A short walk is optional if it feels helpful. That is the review.';
+
+  it('POST /moveai/movestress/narrate requires a bearer token', async () => {
+    const res = await request(app)
+      .post('/moveai/movestress/narrate')
+      .send({ language: 'en', localScript, context: moveStressContext });
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /moveai/movestress/narrate returns the local script when Gemini is unavailable', async () => {
+    const res = await request(app)
+      .post('/moveai/movestress/narrate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ language: 'en', localScript, context: moveStressContext });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ text: localScript });
+    expect(generateGeminiText).not.toHaveBeenCalled();
+  });
+
+  it('POST /moveai/movestress/narrate returns Gemini speech that stays inside the review', async () => {
+    (isGeminiConfigured as jest.Mock).mockReturnValue(true);
+    (generateGeminiText as jest.Mock).mockResolvedValue(safeNarration);
+
+    const res = await request(app)
+      .post('/moveai/movestress/narrate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ language: 'en', localScript, context: moveStressContext });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ text: safeNarration });
+    const [systemPrompt, contents] = (generateGeminiText as jest.Mock).mock.calls[0];
+    expect(systemPrompt).toContain('Never say Extreme unless level is extreme.');
+    expect(systemPrompt).toContain('Reply with the spoken words only.');
+    expect(JSON.stringify(contents)).not.toContain('instagram');
+    expect(JSON.stringify(contents)).not.toContain('MOVE_TO_FOREGROUND');
+  });
+
+  it.each([
+    'This looks Extreme today.',
+    'You did not exercise.',
+    "You didn't exercise.",
+    'You are stressed.',
+    'This is a stress score.',
+    'You took 9999 steps.',
+    'About 35 minutes.',
+  ])('POST /moveai/movestress/narrate drops unsafe wording: %s', async (unsafe) => {
+    (isGeminiConfigured as jest.Mock).mockReturnValue(true);
+    (generateGeminiText as jest.Mock).mockResolvedValue(unsafe);
+
+    const res = await request(app)
+      .post('/moveai/movestress/narrate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ language: 'en', localScript, context: moveStressContext });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ text: localScript });
+  });
+
+  it('does not treat instruction text as an allowed number', () => {
+    expect(
+      acceptMoveStressSpeech('About 35 minutes.', moveStressContext, { narration: true })
+    ).toBe(false);
+    expect(
+      acceptMoveStressSpeech(safeNarration, moveStressContext, { narration: true })
+    ).toBe(true);
+  });
+
+  it('POST /moveai/movestress/chat requires a bearer token', async () => {
+    const res = await request(app)
+      .post('/moveai/movestress/chat')
+      .send({ language: 'en', message: 'What changed?', context: moveStressContext });
+    expect(res.status).toBe(401);
+  });
+
+  it('POST /moveai/movestress/chat stays quiet when Gemini is unavailable', async () => {
+    const res = await request(app)
+      .post('/moveai/movestress/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        language: 'en',
+        message: 'What changed?',
+        history: [{ role: 'assistant', text: localScript }],
+        context: moveStressContext,
+      });
+    expect(res.status).toBe(503);
+    expect(res.body.text).toBeUndefined();
+  });
+
+  it('POST /moveai/movestress/chat returns a short answer from the review', async () => {
+    (isGeminiConfigured as jest.Mock).mockReturnValue(true);
+    (generateGeminiText as jest.Mock).mockResolvedValue(
+      'The review shows 4200 steps at a Low pattern. That is the only change in this review.'
+    );
+
+    const res = await request(app)
+      .post('/moveai/movestress/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        language: 'en',
+        message: 'What changed?',
+        history: [
+          { role: 'user', text: 'Tell me the review.' },
+          { role: 'assistant', text: localScript },
+        ],
+        context: moveStressContext,
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.text).toContain('4200');
+    const contents = (generateGeminiText as jest.Mock).mock.calls[0][1] as Array<{
+      role: string;
+      parts: { text: string }[];
+    }>;
+    expect(contents.map((turn) => turn.role)).toEqual(['user', 'model', 'user']);
+    expect(contents[2].parts[0].text).toContain('What changed?');
+    expect(JSON.stringify(contents)).not.toContain('instagram');
+  });
+
+  it('POST /moveai/movestress/chat drops a reply that leaves the review', async () => {
+    (isGeminiConfigured as jest.Mock).mockReturnValue(true);
+    (generateGeminiText as jest.Mock).mockResolvedValue('You are stressed and did not exercise.');
+
+    const res = await request(app)
+      .post('/moveai/movestress/chat')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ language: 'en', message: 'Am I stressed?', context: moveStressContext });
+
+    expect(res.status).toBe(503);
   });
 
   it('rejects oversized context', async () => {

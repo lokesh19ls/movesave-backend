@@ -392,7 +392,7 @@ describe('API Endpoints', () => {
       });
     };
 
-    it('GET /activities/types - returns four workout options only', async () => {
+    it('GET /activities/types - returns walking, running, jogging, cycling, and gym', async () => {
       const res = await request(app).get('/activities/types');
       expect(res.status).toBe(200);
       expect(res.body).toEqual([
@@ -400,8 +400,14 @@ describe('API Endpoints', () => {
         expect.objectContaining({ workoutId: 'running', type: 'running', name: 'Running' }),
         expect.objectContaining({ workoutId: 'jogging', type: 'jogging', name: 'Jogging' }),
         expect.objectContaining({ workoutId: 'cycling', type: 'cycling', name: 'Cycling' }),
+        expect.objectContaining({
+          workoutId: 'gymWorkout',
+          type: 'gym',
+          name: 'Gym Workout',
+          showMap: false,
+        }),
       ]);
-      expect(res.body).toHaveLength(4);
+      expect(res.body).toHaveLength(5);
     });
 
     const mockActivity = {
